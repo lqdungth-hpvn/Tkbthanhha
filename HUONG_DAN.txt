@@ -1,0 +1,6 @@
+CAP NHAT TKB HANG TUAN
+1. Mo app, bam "Cap nhat TKB", chon file Excel TKB moi (sheet "TKB toan phan hieu", o N1 ghi tuan va ngay).
+2. App them TKB moi vao danh sach (TKB trung thoi gian se duoc thay), xem thu o o chon tuan.
+3. Bam "Tai tkb-data.json de dua len mang".
+4. Netlify > Deploys > keo tha thu muc gom index.html va tkb-data.json.
+Luu y: hay nap Excel khi dang mo ban chinh thuc de tkb-data.json giu du cac tuan truoc.
