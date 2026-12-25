@@ -152,6 +152,9 @@ function fill(xml,vals){
  });
 }
 const COL=n=>String.fromCharCode(64+n);
+function allVals(){const o={};
+ for(let d=0;d<5;d++)for(let p=1;p<=5;p++)D.CLASSES.forEach((k,i)=>{const x=parse(G[(d+2)+'.'+p][i]);o[COL(i+3)+(6+d*5+p-1)]=!x?'':x.g?x.s+'\n'+x.g:x.s});
+ return o}
 function classVals(){const k=state.lop,i=D.CLASSES.indexOf(k),r=D.ROOM[k];
  const o={A2:'Lớp '+k+' - Năm học 2026-2027 - Học sáng - '+D.TITLE+'',B3:k,D3:r[0],F3:D.GVCN_FULL[r[1]]};
  for(let p=1;p<=5;p++)for(let d=0;d<5;d++){const x=parse(G[(d+2)+'.'+p][i]);o[COL(d+2)+(p+4)]=!x?'':x.g?x.s+'\n'+x.g:x.s}return o}
@@ -172,9 +175,9 @@ function zip(files){
  return new Blob([...out,...dir,rec([[0x06054b50,4],[0,2],[0,2],[files.length,2],[files.length,2],[size,4],[off,4],[0,2]])],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
 $('xuat').onclick=()=>{
- const filename='TKB_T.Ha_Tuan14_261207.xlsx';
+ const m=D.TITLE.match(/(\d+).*?(\d{2})\/(\d{2})\/(\d{4})/),filename=m?'TKB_T.Ha_Tuan'+m[1]+'_'+m[4].slice(2)+m[3]+m[2]+'.xlsx':'TKB_T.Ha.xlsx';
  try{
-  const data=zip(PARTS.map(([n,t0])=>{const t=t0.split('Từ tuần 14 đến hết tuần 16 (07/12/2026 - 25/12/2026)').join(D.TITLE.replace(/&/g,'&amp;'));return [n,n==='xl/worksheets/sheet2.xml'?fill(t,classVals()):n==='xl/worksheets/sheet3.xml'?fill(t,teacherVals()):t]}));
+  const data=zip(PARTS.map(([n,t0])=>{const t=t0.split('Từ tuần 14 đến hết tuần 16 (07/12/2026 - 25/12/2026)').join(D.TITLE.replace(/&/g,'&amp;'));return [n,n==='xl/workbook.xml'?(t.includes('<calcPr')?t.replace('<calcPr','<calcPr fullCalcOnLoad="1"'):t.replace('</workbook>','<calcPr fullCalcOnLoad="1"/></workbook>')):n==='xl/worksheets/sheet1.xml'?fill(t,allVals()):n==='xl/worksheets/sheet2.xml'?fill(t,classVals()):n==='xl/worksheets/sheet3.xml'?fill(t,teacherVals()):t]}));
   const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.appendChild(a);a.click();a.remove();
   $('msg').textContent='Đã xuất '+filename+'. Nếu mở trong Zalo mà không tải được, hãy mở bằng Chrome hoặc Safari.';
  }catch(e){$('msg').textContent='Không tải được tệp. Hãy mở trang bằng Chrome hoặc Safari.'}
