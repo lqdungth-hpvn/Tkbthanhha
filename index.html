@@ -68,9 +68,41 @@ footer{font-size:13px;color:var(--mute)}
 /* màn hình thấp (điện thoại xoay ngang): cho cuộn cả trang, bảng vẫn giữ cố định tiêu đề */
 @media (max-width:360px){.one{font-size:13px}}
 @media (max-height:600px){.app{height:auto;min-height:100dvh}.scroll{max-height:92vh;max-height:92dvh;flex:none}}
+
+/* ===== Giao diện mới ===== */
+:root{--bg:#f1f5f9;--paper:#fff;--fg:#0f172a;--title:#1e293b;--line:#cbd5e1;--mute:#475569;--accent:#2563eb;--on:#fff;color-scheme:light}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+.org{display:block;font-size:13px;font-weight:600;color:#475569;letter-spacing:.03em}
+button,select{border-radius:10px}
+.tool button{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.tool svg{width:18px;height:18px;flex:none}
+#cap{background:#2563eb;border-color:#2563eb;color:#fff}
+#xuat{background:#16a34a;border-color:#16a34a;color:#fff;font-weight:600}
+header>.tool{margin-left:auto}
+nav{background:#e2e8f0;padding:4px;border-radius:999px;gap:4px}
+nav button{border:0;background:transparent;border-radius:999px}
+nav button[aria-pressed="true"]{background:#fff;color:#1d4ed8;box-shadow:0 1px 3px #0003}
+.scroll{border-color:#1e293b}
+thead th,.all thead th.day,.all thead th.per{background:#1e293b;color:#fff;border-color:#475569}
+.day,.per{background:#f8fafc}
+th,td{padding:6px 5px}
+td{background:#fff}
+td b{font-weight:700}
+td small{margin-top:2px}
+.all{--col:88px;--p:46px}thead th.per{white-space:nowrap}
+.all td{height:48px}
+td.cd{box-shadow:none;position:relative}
+td.cd::after{content:"";position:absolute;inset:2px;border:1.5px solid #2563eb;border-radius:5px;pointer-events:none}
+.legend span{border:1px solid #cbd5e1;border-radius:6px}
+.legend span.k{border:1.5px solid #2563eb}
+@media (max-width:700px){
+ header{flex-wrap:wrap}.org{font-size:11px}
+ header>.tool{width:100%;margin:0}.tool button{padding:4px 8px;font-size:13px;white-space:nowrap}#tuan{flex:1 1 100%}
+ .all{--col:74px}th,td{padding:4px 2px}
+}
 </style></head><body>
 <div class="app">
- <header><h1><span class="long">Thời khoá biểu</span> <span class="short">TKB</span> Phân hiệu Thanh Hà<small id="sub">Tuần 14–16 · 07/12–25/12/2026 · Học sáng</small></h1><span class="tool"><select id="tuan" aria-label="Chọn tuần"></select><button id="cap">Cập nhật TKB</button><button id="xuat">Xuất file Excel</button></span><input type="file" id="fx" accept=".xlsx" hidden></header>
+ <header><h1><span class="org">TRUNG TÂM GDNN-GDTX NAM SÁCH</span><span class="long">Thời khóa biểu</span> <span class="short">TKB</span> Phân hiệu Thanh Hà<small id="sub">Tuần 14–16 · 07/12–25/12/2026 · Học sáng</small></h1><span class="tool"><select id="tuan" aria-label="Chọn tuần"></select><button id="cap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>Cập nhật TKB</button><button id="xuat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 9l6 7M15 9l-6 7"/></svg>Xuất file Excel</button></span><input type="file" id="fx" accept=".xlsx" hidden></header>
  <nav><button data-t="toan-truong">Toàn trường</button><button data-t="lop">Chọn lớp</button><button data-t="giao-vien">Chọn giáo viên</button></nav>
  <p id="msg" role="status"></p>
  <div class="tool" data-c="toan-truong"><label for="hl">Tô sáng:</label><select id="hl"></select></div>
@@ -92,11 +124,14 @@ const homeOf=g=>D.CLASSES.find(c=>D.ROOM[c][1]===g);
 const state={tab:'toan-truong',lop:D.CLASSES[0],gv:'T.Dũng',hl:''};
 try{const s=JSON.parse(localStorage.getItem('tkb')||'{}');if(D.CLASSES.includes(s.lop))state.lop=s.lop;if(D.TEACHERS.some(t=>t[0]===s.gv))state.gv=s.gv}catch(e){}
 function el(tag,parent,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;if(parent)parent.appendChild(e);return e}
-function paint(td,subj){const k=Object.keys(COLOR).find(x=>subj.startsWith(x));if(k)td.style.background='var(--c'+COLOR[k]+')';if(/CĐ/.test(subj))td.classList.add('cd')}
+const PASTEL=[['Toán','F0F9FF'],['Văn','FDF2F8'],['Anh','FAF5FF'],['Lý','EFF6FF'],['Lí','EFF6FF'],['Hóa','FFFBEB'],['Hoá','FFFBEB'],['Sinh','F0FDF4'],['Sử','FFF7ED'],['Địa','F0FDFA'],['Tin','EEF2FF'],['CN','F8FAFC'],['Công','F8FAFC'],['HNTN','F8FAFC'],['HĐ','F8FAFC'],['SH','FEFCE8'],['CHÀO','FEF2F2']];
+const colorOf=s=>(PASTEL.find(x=>String(s).startsWith(x[0]))||[0,'FFFFFF'])[1];
+function paint(td,subj){td.style.background='#'+colorOf(subj);if(subj.startsWith('CHÀO'))td.style.color='#B91C1C';if(/CĐ/.test(subj))td.classList.add('cd')}
 function cell(tr,main,sub){const td=el('td',tr);if(main){el('b',td,main);if(sub)el('small',td,sub);paint(td,main)}return td}
 function teacherSlot(g,d,p){ // trả về {c,s} hoặc null
  const row=G[(d+2)+'.'+p];for(let i=0;i<16;i++){const x=parse(row[i]);if(x&&x.g===g)return{c:D.CLASSES[i],s:x.s}}
  if(d===0&&p===1&&homeOf(g))return{c:homeOf(g),s:'CHÀO CỜ'};return null}
+const D5=['Thứ 2','Thứ 3','Thứ 4','Thứ 5','Thứ 6'];
 function render(){
  const tb=$('tb'),box=$('box');tb.textContent='';
  const all=state.tab==='toan-truong';tb.className=all?'all':'one';box.classList.toggle('oneBox',!all);
@@ -104,16 +139,16 @@ function render(){
  const head=el('tr',el('thead',tb)),body=el('tbody',tb);
  if(all){
   el('th',head,'Thứ',  'day');el('th',head,'Tiết','per');
-  D.CLASSES.forEach(c=>{const th=el('th',head,c);el('small',th,D.ROOM[c][0]);el('small',th,D.ROOM[c][1])});
-  D.DAYS.forEach((day,d)=>{for(let p=1;p<=(D.PER||5);p++){const tr=el('tr',body,null,p===1?'first':'');
-   if(p===1){const th=el('th',tr,null,'day');th.rowSpan=(D.PER||5);el('span',th,day)}
+  D.CLASSES.forEach(c=>{const th=el('th',head,c);el('small',th,D.ROOM[c][0]+' • '+D.ROOM[c][1])});
+  D5.forEach((day,d)=>{for(let p=1;p<=5;p++){const tr=el('tr',body,null,p===1?'first':'');
+   if(p===1){const th=el('th',tr,null,'day');th.rowSpan=5;el('span',th,day)}
    el('th',tr,p,'per');
    G[(d+2)+'.'+p].forEach(v=>{const x=parse(v),td=cell(tr,x&&x.s,x&&x.g);if(state.hl&&!(x&&x.g===state.hl))td.classList.add('dim')})}});
  }else{
-  el('th',head,'Tiết');D.DAYS.forEach((day,d)=>{const th=el('th',head,day.replace('Thứ ','T'));el('small',th,D.DATES[d])});
+  el('th',head,'Tiết');D5.forEach((day,d)=>{const th=el('th',head,day.replace('Thứ ','T'));el('small',th,D.DATES[d])});
   const ci=D.CLASSES.indexOf(state.lop);
-  for(let p=1;p<=(D.PER||5);p++){const tr=el('tr',body);el('th',tr,p,'per');
-   for(let d=0;d<D.DAYS.length;d++){
+  for(let p=1;p<=5;p++){const tr=el('tr',body);el('th',tr,p,'per');
+   for(let d=0;d<5;d++){
     if(state.tab==='lop'){const x=parse(G[(d+2)+'.'+p][ci]);cell(tr,x&&x.s,x&&x.g)}
     else{const s=teacherSlot(state.gv,d,p);const td=el('td',tr);if(s){el('b',td,s.c);el('small',td,s.s);paint(td,s.s)}}}}
  }
@@ -135,7 +170,8 @@ for(const g of['12','11','10']){const d=el('div',$('classes'),null,'grade');el('
 const step=n=>{state.lop=D.CLASSES[(D.CLASSES.indexOf(state.lop)+n+16)%16];render()};
 $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
 ['Toán','Văn','Anh','Lý','Hóa','Sinh','Sử','Địa','Tin','CN','HNTN','SH','CHÀO'].forEach(k=>{const s=el('span',$('legend'),{CN:'Công nghệ',HNTN:'HĐ trải nghiệm, HN',SH:'Sinh hoạt','CHÀO':'Chào cờ'}[k]||k);s.style.background='var(--c'+COLOR[k]+')'});
-el('span',$('legend'),'Viền đậm: chuyên đề');
+el('span',$('legend'),'Viền xanh: chuyên đề','k');
+[...$('legend').children].forEach(s=>{if(s.className==='k')return;const t=s.textContent,k={'Công nghệ':'CN','HĐ trải nghiệm, HN':'HNTN','Sinh hoạt':'SH','Chào cờ':'CHÀO'}[t]||t;s.style.background='#'+colorOf(k);if(k==='CHÀO')s.style.color='#B91C1C'});
 document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{state.tab=b.dataset.t;try{history.replaceState(null,'','#'+state.tab)}catch(e){}$('msg').textContent='';render();$('box').scrollTo(0,0)});
 const fromHash=()=>{const h=location.hash.slice(1);if(['toan-truong','lop','giao-vien'].includes(h))state.tab=h;render()};
 addEventListener('hashchange',fromHash);fromHash();
@@ -174,10 +210,51 @@ function zip(files){
  const size=dir.reduce((a,b)=>a+b.length,0);
  return new Blob([...out,...dir,rec([[0x06054b50,4],[0,2],[0,2],[files.length,2],[files.length,2],[size,4],[off,4],[0,2]])],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
+function restyle(parts){
+ const NS='http://schemas.openxmlformats.org/spreadsheetml/2006/main',P=t=>new DOMParser().parseFromString(t,'application/xml'),S=d=>new XMLSerializer().serializeToString(d);
+ const get=n=>parts.find(x=>x[0]===n),st=P(get('xl/styles.xml')[1]),one=t=>st.getElementsByTagName(t)[0];
+ const frag=x=>st.importNode(P('<a xmlns="'+NS+'">'+x+'</a>').documentElement.firstChild,true);
+ const push=(list,node)=>{const l=one(list);l.appendChild(node);l.setAttribute('count',l.children.length);return l.children.length-1};
+ const memo={},once=(k,f)=>k in memo?memo[k]:(memo[k]=f());
+ const fill=c=>once('f'+c,()=>push('fills',frag('<fill><patternFill patternType="solid"><fgColor rgb="FF'+c+'"/><bgColor rgb="FF'+c+'"/></patternFill></fill>')));
+ const edge=(n,v)=>'<'+n+' style="'+v[0]+'"><color rgb="FF'+v[1]+'"/></'+n+'>';
+ const border=e=>once('b'+e,()=>push('borders',frag('<border>'+edge('left',e[0])+edge('right',e[1])+edge('top',e[2])+edge('bottom',e[3])+'<diagonal/></border>')));
+ const font=(base,color,bold)=>once('t'+[base,color,bold],()=>{const f=one('fonts').children[base].cloneNode(true);
+  [...f.children].filter(x=>x.localName==='color'||(bold&&x.localName==='b')).forEach(x=>f.removeChild(x));
+  if(bold)f.insertBefore(frag('<b/>'),f.firstChild);const c=frag('<color rgb="FF'+color+'"/>'),sz=[...f.children].find(x=>x.localName==='sz');f.insertBefore(c,sz||null);return push('fonts',f)});
+ const xf=(base,o)=>once('x'+base+JSON.stringify(o),()=>{const x=one('cellXfs').children[base].cloneNode(true);
+  if(o.fill){x.setAttribute('fillId',fill(o.fill));x.setAttribute('applyFill','1')}
+  if(o.border){x.setAttribute('borderId',border(o.border));x.setAttribute('applyBorder','1')}
+  if(o.color){x.setAttribute('fontId',font(+x.getAttribute('fontId'),o.color,o.bold));x.setAttribute('applyFont','1')}
+  [...x.children].filter(c=>c.localName==='alignment').forEach(c=>x.removeChild(c));
+  x.insertBefore(frag('<alignment horizontal="center" vertical="center" wrapText="'+(o.nowrap?0:1)+'"/>'),x.firstChild);x.setAttribute('applyAlignment','1');return push('cellXfs',x)});
+ const thin=['thin','CBD5E1'],dark=['medium','1E293B'],blue=['medium','2563EB'];
+ [1,2,3].forEach(n=>{const part=get('xl/worksheets/sheet'+n+'.xml'),d=P(part[1]),main=n===1,head=main?5:4,last=main?30:9,end=main?18:6;
+  for(const row of d.getElementsByTagName('row')){const r=+row.getAttribute('r');
+   const ht=r>=4&&r<=head?(main&&r===4?30:24):r>head&&r<=last?(main?32:36):0;if(ht){row.setAttribute('ht',ht);row.setAttribute('customHeight','1')}
+   for(const c of row.getElementsByTagName('c')){const col=c.getAttribute('r').replace(/\d/g,'').charCodeAt(0)-64,base=+(c.getAttribute('s')||0);
+    let o={nowrap:r<4};
+    if(r>=4&&r<=last&&col<=end){
+     const txt=c.getElementsByTagName('t')[0],v=txt?txt.textContent:c.textContent;
+     o={border:[col===1?dark:thin,col===end?dark:thin,r===4?dark:thin,r===last||r===head||(main&&r>5&&r%5===0)?dark:thin],fill:'FFFFFF'};
+     if(r<=head){o.fill='1E293B';o.color='FFFFFF';o.bold=true;o.border=[dark,dark,dark,dark]}
+     else if(main&&col>2){o.fill=colorOf(v);if(v.startsWith('CHÀO')){o.color='B91C1C';o.bold=true}if(v.split('\n')[0].includes('CĐ'))o.border=[blue,blue,blue,blue]}
+    }else if(!main&&c.getAttribute('r')==='B3')o={fill:'FEF9C3'};
+    c.setAttribute('s',xf(base,o))}}
+  if(main){for(const c of d.getElementsByTagName('col'))if(+c.getAttribute('min')>=3)c.setAttribute('width',Math.max(14,+c.getAttribute('width')))}
+  else{
+   for(const rule of d.getElementsByTagName('cfRule')){const f=rule.textContent,k=PASTEL.find(x=>f.includes('"'+x[0]));if(!k)continue;
+    const dx=one('dxfs').children[+rule.getAttribute('dxfId')];[...dx.children].filter(x=>x.localName==='fill').forEach(x=>dx.removeChild(x));
+    dx.insertBefore(frag('<fill><patternFill patternType="solid"><bgColor rgb="FF'+k[1]+'"/></patternFill></fill>'),[...dx.children].find(x=>x.localName==='alignment'||x.localName==='border')||null)}
+   const id=once('cd',()=>push('dxfs',frag('<dxf><border>'+['left','right','top','bottom'].map(a=>edge(a,['thin','2563EB'])).join('')+'</border></dxf>')));
+   const cf=d.getElementsByTagName('conditionalFormatting')[0],add=P('<a xmlns="'+NS+'"><conditionalFormatting sqref="B5:F9"><cfRule type="expression" dxfId="'+id+'" priority="1"><formula>ISNUMBER(SEARCH("CĐ",B5))</formula></cfRule></conditionalFormatting></a>').documentElement.firstChild;
+   cf.parentNode.insertBefore(d.importNode(add,true),cf)}
+  part[1]=S(d)});
+ get('xl/styles.xml')[1]=S(st);return parts}
 $('xuat').onclick=()=>{
  const m=D.TITLE.match(/(\d+).*?(\d{2})\/(\d{2})\/(\d{4})/),filename=m?'TKB_T.Ha_Tuan'+m[1]+'_'+m[4].slice(2)+m[3]+m[2]+'.xlsx':'TKB_T.Ha.xlsx';
  try{
-  const data=zip(PARTS.map(([n,t0])=>{const t=t0.split('Từ tuần 14 đến hết tuần 16 (07/12/2026 - 25/12/2026)').join(D.TITLE.replace(/&/g,'&amp;'));return [n,n==='xl/workbook.xml'?(t.includes('<calcPr')?t.replace('<calcPr','<calcPr fullCalcOnLoad="1"'):t.replace('</workbook>','<calcPr fullCalcOnLoad="1"/></workbook>')):n==='xl/worksheets/sheet1.xml'?fill(t,allVals()):n==='xl/worksheets/sheet2.xml'?fill(t,classVals()):n==='xl/worksheets/sheet3.xml'?fill(t,teacherVals()):t]}));
+  const data=zip(restyle(PARTS.map(([n,t0])=>{const t=t0.split('Từ tuần 14 đến hết tuần 16 (07/12/2026 - 25/12/2026)').join(D.TITLE.replace(/&/g,'&amp;'));return [n,n==='xl/workbook.xml'?(t.includes('<calcPr')?t.replace('<calcPr','<calcPr fullCalcOnLoad="1"'):t.replace('</workbook>','<calcPr fullCalcOnLoad="1"/></workbook>')):n==='xl/worksheets/sheet1.xml'?fill(t,allVals()):n==='xl/worksheets/sheet2.xml'?fill(t,classVals()):n==='xl/worksheets/sheet3.xml'?fill(t,teacherVals()):t]})));
   const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.appendChild(a);a.click();a.remove();
   $('msg').textContent='Đã xuất '+filename+'. Nếu mở trong Zalo mà không tải được, hãy mở bằng Chrome hoặc Safari.';
  }catch(e){$('msg').textContent='Không tải được tệp. Hãy mở trang bằng Chrome hoặc Safari.'}
@@ -219,7 +296,7 @@ function applyData(nd){
  render();
 }
 function showWeek(i){const w=WEEKS[i];if(!w)return;const nd=LIB[w.ei],n=nd.DAYS.length;
- const dates=nd.DAYS.map((d,x)=>dm(addDays(w.mon,+d.replace('Thứ ','')-2)));
+ const dates=[0,1,2,3,4].map(x=>dm(addDays(w.mon,x)));
  const t=(w.no?'Tuần '+w.no+' ':'')+'('+dmy(w.mon)+' - '+dmy(addDays(w.mon,+nd.DAYS[n-1].replace('Thứ ','')-2))+')';
  applyData(Object.assign({},nd,{DATES:dates,TITLE:t}));$('tuan').value=i;
  $('msg').textContent=''}
