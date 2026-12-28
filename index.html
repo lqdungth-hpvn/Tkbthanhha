@@ -100,7 +100,9 @@ td.cd::after{content:"";position:absolute;inset:2px;border:1.5px solid #2563eb;b
  header>.tool{width:100%;margin:0}.tool button{padding:4px 8px;font-size:13px;white-space:nowrap}#tuan{flex:1 1 100%}
  .all{--col:74px}th,td{padding:4px 2px}
 }
-</style></head><body>
+</style><style>html:not(.qt) #cap{display:none!important}</style>
+<script>if(new URLSearchParams(location.search).has('quantri'))document.documentElement.classList.add('qt')</script>
+</head><body>
 <div class="app">
  <header><h1><span class="org">TRUNG TÂM GDNN-GDTX NAM SÁCH</span><span class="long">Thời khóa biểu</span> <span class="short">TKB</span> Phân hiệu Thanh Hà<small id="sub">Tuần 14–16 · 07/12–25/12/2026 · Học sáng</small></h1><span class="tool"><select id="tuan" aria-label="Chọn tuần"></select><button id="cap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>Cập nhật TKB</button><button id="xuat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 9l6 7M15 9l-6 7"/></svg>Xuất file Excel</button></span><input type="file" id="fx" accept=".xlsx" hidden></header>
  <nav><button data-t="toan-truong">Toàn trường</button><button data-t="lop">Chọn lớp</button><button data-t="giao-vien">Chọn giáo viên</button></nav>
