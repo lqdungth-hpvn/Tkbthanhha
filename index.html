@@ -343,3 +343,18 @@ fetch('tkb-data.json',{cache:'no-store'}).then(r=>r.ok?r.json():Promise.reject()
 </script>
 
 </body></html>
+<script>
+(function(){
+  var re=/Tuần 19|Tuần 18(?! \(Tuần đệm\))(?=[^0-9]*11\/01)/g, moi='Tuần 18 (Tuần đệm)';
+  function sua(){
+    var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT), n;
+    while((n=w.nextNode())){
+      if(n.parentNode.tagName==='SCRIPT') continue;
+      var t=n.nodeValue.replace(re,moi); if(t!==n.nodeValue) n.nodeValue=t;
+    }
+    var d=document.title.replace(re,moi); if(d!==document.title) document.title=d;
+  }
+  new MutationObserver(sua).observe(document.body,{childList:true,subtree:true,characterData:true});
+  sua();
+})();
+</script>
