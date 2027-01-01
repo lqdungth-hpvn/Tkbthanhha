@@ -246,17 +246,31 @@ const views = {
         h('div', { class: 'muted' }, 'Ví dụ: tuần 20, lớp 10A7, môn Sử, giáo viên mới, số tiết để trống nếu không đổi. Chia một môn cho hai người: thêm hai dòng và ghi số tiết. Đổi lâu dài thì sửa thẳng ở bảng trên.'),
         grid(state.changes, [{ key: 'tuan', label: 'Tuần' }, cols[0], cols[1], cols[2], { key: 'tiet', label: 'Tiết/tuần', number: true }, { key: 'note', label: 'Ghi chú', cls: 'wide' }])),
       h('section', null, h('h2', null, 'Tổng tiết theo giáo viên'),
-        h('div', { class: 'muted' }, `Thực dạy không tính tiết sinh hoạt (SH) và chào cờ. Tiết/tuần = Thực dạy + Kiêm nhiệm (kiêm nhiệm khác + chủ nhiệm). Ô chủ nhiệm để trống thì tính ${C.U().giamCN} tiết cho giáo viên chủ nhiệm. Ô định mức để trống thì giáo viên cơ hữu tính ${C.U().dinhMuc}; thỉnh giảng, nghỉ thai sản không tính.`),
+        h('div', { class: 'muted' }, `Thực dạy không tính tiết sinh hoạt (SH) và chào cờ. Tiết/tuần = Thực dạy + Kiêm nhiệm (kiêm nhiệm khác + chủ nhiệm). Ô chủ nhiệm để trống thì tính ${C.U().giamCN} tiết cho giáo viên chủ nhiệm. Ô định mức để trống thì giáo viên cơ hữu tính ${C.U().dinhMuc}; thỉnh giảng mặc định 0 (có thể sửa); nghỉ thai sản không tính.`),
+        week === '' ? null : h('div', { class: 'muted' }, state.kho && state.kho[+week] ? `Tuần ${week} đã chốt: tiết thực dạy cố định, chỉ sửa định mức và kiêm nhiệm (ghi vào bản chốt).` : `Tuần ${week} chưa chốt: định mức và kiêm nhiệm nhập ở đây chỉ áp dụng cho tuần này; để trống thì lấy theo giáo viên.`),
         h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, ['Giáo viên', 'Thực dạy', 'Kiêm nhiệm khác', 'Chủ nhiệm', 'Tổng kiêm nhiệm', 'Tiết/tuần', 'Định mức', 'Phân công chuyên môn (lớp, số tiết)'].map(t => h('th', null, t)))),
           h('tbody', null, state.gv.filter(g => g.ma && (!filter.gv || g.ma === filter.gv)).map(g => {
             const subj = {}, own = state.lop.filter(l => l.gvcn === g.ma).map(l => l.lop);
             let taught = 0;
             eff.rows.filter(r => r.gv === g.ma && r.mon !== 'SH').forEach(r => { taught += +r.tiet || 0; (subj[r.mon] = subj[r.mon] || []).push(`${r.lop} (${r.tiet})`); });
-            const d = C.duties(g, own.length > 0);
-            const input = (key, label, hint) => h('input', { value: g[key] ?? '', placeholder: hint, size: 4, inputmode: 'numeric', 'aria-label': `${label} ${g.ma}`, onchange: e => { const v = C.num(e.target.value); if (v === '' || (typeof v === 'number' && v >= 0)) { g[key] = v; save(); } render(); } });
-            return h('tr', null, h('td', null, g.ma), h('td', null, String(taught)), h('td', null, input('kn', 'Kiêm nhiệm khác', '0')),
+            /* tuần đã chốt (có trong kho): tiết thực dạy cố định, sửa định mức/kiêm nhiệm trong bản chốt. Tuần khác: sửa riêng cho tuần */
+            const wk = week === '' ? null : +week, kwk = wk !== null && state.kho && state.kho[wk] ? state.kho[wk] : null;
+            const kg = kwk ? (kwk.gv.find(x => x.ma === g.ma) || null) : null;
+            const wo = wk !== null && !kwk ? (state.weekGv && state.weekGv[wk] && state.weekGv[wk][g.ma]) || {} : {};
+            const getv = key => wk === null ? g[key] : kwk ? (kg ? kg[key] : undefined) : wo[key];
+            const valOf = key => { const x = getv(key); return x !== undefined && x !== null ? x : g[key]; };
+            const setv = (key, v) => {
+              if (wk === null) { g[key] = v; return; }
+              if (kwk) { if (kg) kg[key] = v === '' ? 0 : v; return; }
+              state.weekGv = state.weekGv || {}; state.weekGv[wk] = state.weekGv[wk] || {}; state.weekGv[wk][g.ma] = state.weekGv[wk][g.ma] || {};
+              if (v === '') delete state.weekGv[wk][g.ma][key]; else state.weekGv[wk][g.ma][key] = v;
+            };
+            const taughtNow = kwk ? ((window.Stats.weekTeachers(kwk).find(t => t.ma === g.ma) || {}).taught || 0) : taught;
+            const d = C.duties({ ...g, kn: valOf('kn'), cn: valOf('cn') }, own.length > 0);
+            const input = (key, label, hint) => h('input', { value: getv(key) ?? '', placeholder: hint, size: 4, inputmode: 'numeric', disabled: false, 'aria-label': `${label} ${g.ma}`, onchange: e => { const v = C.num(e.target.value); if (v === '' || (typeof v === 'number' && v >= 0)) { setv(key, v); save(); } render(); } });
+            return h('tr', null, h('td', null, g.ma), h('td', null, String(taughtNow)), h('td', null, input('kn', 'Kiêm nhiệm khác', '0')),
               h('td', null, input('cn', 'Chủ nhiệm', own.length ? String(C.U().giamCN) : '0'), own.length ? h('div', { class: 'muted' }, own.join(', ')) : null),
-              h('td', null, String(d.tong)), h('td', null, h('b', null, String(taught + d.tong))), h('td', null, input('dm', 'Định mức', String(C.norm({ loai: g.loai }) || '—'))),
+              h('td', null, String(d.tong)), h('td', null, h('b', null, String(taughtNow + d.tong))), h('td', null, input('dm', 'Định mức', String(C.norm({ loai: g.loai }) || '—'))),
               h('td', { class: 'duty' }, Object.entries(subj).map(([m, x]) => h('div', null, h('b', null, m + ': '), x.join(', ')))));
           })))))
     ];

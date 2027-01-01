@@ -139,8 +139,8 @@ function compareTeachers(a, b) {
 const sortTeachers = list => list.sort(compareTeachers);
 const blank = v => v === undefined || v === null || v === '';
 const duties = (g, isGvcn) => { const khac = blank(g.kn) ? 0 : +g.kn || 0, cn = blank(g.cn) ? (isGvcn ? unit.giamCN : 0) : +g.cn || 0; return { khac, cn, tong: khac + cn }; };
-/* định mức tiết/tuần: để trống thì cơ hữu theo cấu hình, loại khác không tính */
-const norm = g => !blank(g.dm) ? +g.dm || 0 : g.loai && g.loai !== 'Cơ hữu' ? '' : unit.dinhMuc;
+/* định mức tiết/tuần: để trống thì cơ hữu theo cấu hình, thỉnh giảng mặc định 0 (vẫn sửa được), loại khác không tính */
+const norm = g => !blank(g.dm) ? +g.dm || 0 : g.loai === 'Thỉnh giảng' ? 0 : g.loai && g.loai !== 'Cơ hữu' ? '' : unit.dinhMuc;
 const exempt = r => txt(r.mien).split(/[,;]/).map(x => x.trim()).filter(Boolean);
 const sum = a => a.reduce((x, y) => x + y, 0);
 const hasCC = k => (+k[unit.chaoCoThu - 2] || 0) >= unit.chaoCoTiet;

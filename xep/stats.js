@@ -37,8 +37,12 @@ function snapshot(state, week, res, at) {
   const old = Object.fromEntries(res.gv.filter(g => g.ma).map(g => [g.ma, g]));
   const used = new Set(Object.values(res.grid).map(v => v[1]).filter(Boolean));
   const mas = new Set([...Object.keys(now), ...used]);
+  /* định mức, kiêm nhiệm riêng của tuần này (nhập ở tab Phân công); ô để trống = lấy theo giáo viên */
+  const wo = (state.weekGv || {})[week] || {};
   const gv = C.sortTeachers([...mas].map(ma => {
-    const g = now[ma] || old[ma] || { ma, ten: ma, loai: 'Cơ hữu' };
+    const base = now[ma] || old[ma] || { ma, ten: ma, loai: 'Cơ hữu' };
+    const ov = wo[ma] || {}, g = { ...base };
+    for (const k of ['dm', 'kn', 'cn']) if (ov[k] !== undefined) g[k] = ov[k];
     const d = C.duties(g, res.lop.some(l => l.gvcn === ma));
     return { ma, ten: g.ten, loai: g.loai, kn: d.khac, cn: d.cn, dm: C.norm(g) };
   }));
