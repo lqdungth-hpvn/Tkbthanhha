@@ -104,7 +104,7 @@ td.cd::after{content:"";position:absolute;inset:2px;border:1.5px solid #2563eb;b
 <script>if(new URLSearchParams(location.search).has('quantri'))document.documentElement.classList.add('qt')</script>
 </head><body>
 <div class="app">
- <header><h1><span class="org">TRUNG TÂM GDNN-GDTX NAM SÁCH</span><span class="long">Thời khóa biểu</span> <span class="short">TKB</span> Phân hiệu Thanh Hà<small id="sub">Tuần 14–16 · 07/12–25/12/2026 · Học sáng</small></h1><span class="tool"><select id="tuan" aria-label="Chọn tuần"></select><button id="cap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>Cập nhật TKB</button><button id="xuat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 9l6 7M15 9l-6 7"/></svg>Xuất file Excel</button></span><input type="file" id="fx" accept=".xlsx" hidden></header>
+ <header><h1><span class="org">TRUNG TÂM GDNN-GDTX NAM SÁCH</span><span class="long">Thời khóa biểu</span> <span class="short">TKB</span> Phân hiệu Thanh Hà<small id="sub">Tuần 14–16 · 07/12–25/12/2026 · Học sáng</small></h1><span class="tool"><select id="tuan" aria-label="Chọn tuần"></select><button id="cap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>Cập nhật TKB</button><button id="xuatTuan" title="Xuất đủ TKB tuần đang xem ra Excel (thứ 5 có tiết 6–8 nếu có)">Excel TKB tuần</button><button id="xuat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 9l6 7M15 9l-6 7"/></svg>Xuất file Excel</button></span><input type="file" id="fx" accept=".xlsx" hidden></header>
  <nav><button data-t="toan-truong">Toàn trường</button><button data-t="lop">Chọn lớp</button><button data-t="giao-vien">Chọn giáo viên</button></nav>
  <p id="msg" role="status"></p>
  <div class="tool" data-c="toan-truong"><label for="hl">Tô sáng:</label><select id="hl"></select></div>
@@ -342,6 +342,33 @@ function loadXlsx(file){
 }
 $('cap').onclick=()=>$('fx').click();
 $('fx').onchange=e=>{if(e.target.files[0])loadXlsx(e.target.files[0]);e.target.value=''};
+/* Excel đủ sheet cho tuần đang xem (không cần đăng nhập): dùng mã xuất của xep/, nạp khi bấm */
+const EXCEL_LIBS=['xep/vendor/exceljs.min.js','xep/core.js','xep/export.js'];
+const libLoaded={};
+const loadLib=src=>libLoaded[src]||(libLoaded[src]=new Promise((ok,err)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>{delete libLoaded[src];err(new Error('không tải được '+src))};document.head.appendChild(s)}));
+function weekGrid(){const grid={};
+  D.RAW.forEach(line=>{const i=line.indexOf(':'),[d,p]=line.slice(0,i).split('.');
+    line.slice(i+1).split('|').forEach((c,k)=>{if(!c)return;const key=D.CLASSES[k]+'|'+d+'|'+p;
+      if(c==='CHÀO CỜ'){grid[key]=['CHÀO CỜ',''];return}
+      const j=c.lastIndexOf('-');grid[key]=j<0?[c,'']:[c.slice(0,j),c.slice(j+1)]})});
+  return grid}
+$('xuatTuan').onclick=async()=>{
+  try{
+    const w=WEEKS[+$('tuan').value];if(!w)throw new Error('chưa chọn tuần');
+    $('msg').textContent='Đang tạo file Excel…';
+    for(const s of EXCEL_LIBS)await loadLib(s);
+    const grid=weekGrid();
+    const data={week:w.no||0,start:iso(w.mon),grid,
+      lop:D.CLASSES.map(l=>({lop:l,gvcn:D.ROOM[l][1],phong:D.ROOM[l][0]})),
+      gv:D.TEACHERS.map(t=>({ma:t[0],ten:t[1],loai:t[2]||'Cơ hữu'})),
+      chaoCo:Object.values(grid).some(v=>v[0]==='CHÀO CỜ')};
+    const out=Export.workbook(ExcelJS,data);await out.protect();
+    const buf=await out.wb.xlsx.writeBuffer();
+    const name='TKB_T.Ha_Tuan'+(w.no||0)+'_'+iso(w.mon).slice(2).replace(/-/g,'')+'.xlsx';
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download=name;document.body.appendChild(a);a.click();a.remove();
+    $('msg').textContent='Đã xuất '+name+'.';
+  }catch(e){$('msg').textContent='Không xuất được Excel: '+e.message}
+};
 setLib(LIB);
 fetch('tkb-data.json',{cache:'no-store'}).then(r=>r.ok?r.json():Promise.reject()).then(j=>setLib(Array.isArray(j.list)?j.list:[j])).catch(()=>{});
 </script>

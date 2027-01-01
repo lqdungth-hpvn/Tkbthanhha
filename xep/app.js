@@ -294,6 +294,10 @@ const views = {
   unit() {
     const u = C.U();
     const set = (k, v) => { setUnit({ [k]: v }); save(); render(); };
+    /* buổi chiều: sửa, thêm, xoá dòng; đổi tiết chiều ngay cho lưới */
+    const chEdit = (i, k, v) => { state.chieu = C.chiRows(state).map(r => ({ ...r })); state.chieu[i][k] = v; useUnit(); save(); render(); };
+    const chDel = i => { state.chieu = C.chiRows(state).filter((_, j) => j !== i).map(r => ({ ...r })); useUnit(); save(); render(); };
+    const chAdd = () => { state.chieu = [...C.chiRows(state).map(r => ({ ...r })), { thu: 5, soTiet: 3, lop: '', mon: '' }]; useUnit(); save(); render(); };
     const row = (label, el, hint) => h('tr', null, h('td', null, label), h('td', null, el), h('td', { class: 'muted' }, hint || ''));
     const text = (k, label, hint) => row(label, h('input', { value: u[k], size: 34, 'aria-label': label, onchange: e => set(k, e.target.value) }), hint);
     const number = (k, label, hint) => row(label, h('input', { value: u[k], size: 5, inputmode: 'numeric', 'aria-label': label, onchange: e => set(k, e.target.value.trim()) }), hint);
@@ -310,6 +314,18 @@ const views = {
         number('soTiet', 'Số tiết tối đa một buổi', 'Từ 3 đến 8'),
         choose('chaoCoThu', 'Chào cờ: thứ', days), choose('chaoCoTiet', 'Chào cờ: tiết', periods),
         choose('shThu', 'Sinh hoạt: thứ', [[0, 'Buổi cuối tuần của lớp'], ...days]), choose('shTiet', 'Sinh hoạt: tiết', [[0, 'Tiết cuối buổi'], ...periods])),
+      box('Buổi chiều (thêm theo thứ, số tiết, lớp hoặc khối)',
+        ...C.chiRows(state).map((r, i) => {
+          const sel = h('select', { 'aria-label': 'Thứ', onchange: e => chEdit(i, 'thu', +e.target.value) }, days.map(([v, t]) => h('option', { value: v }, t)));
+          sel.value = String(r.thu);
+          return h('tr', null, h('td', null, sel),
+            h('td', null, h('input', { value: r.soTiet, size: 3, inputmode: 'numeric', 'aria-label': 'Số tiết', onchange: e => chEdit(i, 'soTiet', e.target.value.trim()) })),
+            h('td', null, h('input', { value: r.lop, size: 12, 'aria-label': 'Lớp hoặc khối', onchange: e => chEdit(i, 'lop', e.target.value.trim()) })),
+            h('td', null, h('input', { value: r.mon, size: 24, 'aria-label': 'Môn theo tiết', onchange: e => chEdit(i, 'mon', e.target.value.trim()) })),
+            h('td', null, h('button', { onclick: () => chDel(i) }, 'Xoá')));
+        }),
+        h('tr', null, h('td', null, h('button', { onclick: chAdd }, 'Thêm buổi chiều'))),
+        h('tr', null, h('td', { class: 'muted' }, 'Lớp ghi tên đầy đủ (10A10) hoặc khối (10 = mọi lớp 10*). Số môn ghi theo tiết 1, 2, 3…, phải bằng số tiết. Môn phải có giáo viên trong C.CHIEU.mon (core.js).'))),
       box('Định mức',
         number('dinhMuc', 'Định mức tiết/tuần', 'Áp cho giáo viên cơ hữu để trống ô định mức'), number('giamCN', 'Tiết tính cho chủ nhiệm'),
         number('tranPT', 'Trần dạy thay (% định mức)'), number('tranNam', 'Cảnh báo dạy thêm (tiết/năm)')),

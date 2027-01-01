@@ -19,11 +19,12 @@ function snapshot(state, week, res, at) {
     return { ma, ten: g.ten, loai: g.loai, kn: d.khac, cn: d.cn, dm: C.norm(g) };
   }));
   const plan = state.pccm.filter(r => r.mon !== 'SH' && res.lop.some(l => l.lop === r.lop)).map(r => ({ lop: r.lop, mon: r.mon, tiet: +r.tiet || 0 }));
-  /* buổi chiều thứ 5: các tiết đã xếp được cộng vào lưới và vào kế hoạch của lớp (mỗi tiết 1) */
+  /* buổi chiều thứ 5 đã nằm trong lưới xếp: mỗi tiết chiều là 1 tiết trong kế hoạch của lớp */
   const grid = { ...res.grid };
-  const { day, periods } = C.AFTER;
-  const ch = res.chieu && res.chieu.ok ? res.chieu.grid : {};
-  for (const [lop, cells] of Object.entries(ch)) cells.forEach((x, k) => { if (x) { grid[`${lop}|${day}|${periods[k]}`] = [x.mon, x.gv]; plan.push({ lop, mon: x.mon, tiet: 1 }); } });
+  for (const [k, x] of Object.entries(res.grid)) {
+    const [lop, , p] = k.split('|');
+    if (+p > C.PERIODS.length && x[1]) plan.push({ lop, mon: x[0], tiet: 1 });
+  }
   return { week: +week, start: res.start || '', chaoCo: !!res.chaoCo, cc: [C.U().chaoCoThu, C.U().chaoCoTiet], n: C.PERIODS.length, grid: clone(grid), lop: clone(res.lop), gv, plan,
     hard: res.report.filter(r => r.hard).map(r => r.text), at };
 }
@@ -34,12 +35,14 @@ function weekTeachers(s) {
   const keys = Object.keys(s.grid).map(k => k.split('|'));
   const span = (now, i) => [...new Set([...now, ...keys.map(k => +k[i])])].sort((a, b) => a - b);
   const days = span(C.DAYS, 1), periods = span(C.PERIODS, 2), [ccT, ccP] = s.cc || [2, 1];
-  const chiEnd = C.AFTER.day, morning = periods.filter(p => p <= (s.n || 5)), afternoon = periods.filter(p => p > (s.n || 5));
+  /* ngày có buổi chiều (có ô tiết sau tiết sáng) thì tách hai buổi */
+  const chiDays = new Set(keys.filter(k => +k[2] > (s.n || 5)).map(k => +k[1]));
+  const morning = periods.filter(p => p <= (s.n || 5)), afternoon = periods.filter(p => p > (s.n || 5));
   return s.gv.map(g => {
     let taught = 0, gap = 0, t5 = 0;
     for (const d of days) {
-      /* thứ 5 có hai buổi: tiết trống giữa sáng và chiều không tính là tiết trống */
-      const groups = d === chiEnd ? [morning, afternoon] : [periods];
+      /* ngày có buổi chiều: tiết trống giữa sáng và chiều không tính là tiết trống */
+      const groups = chiDays.has(d) ? [morning, afternoon] : [periods];
       for (const grp of groups) {
         if (!grp.length) continue;
         const on = grp.map(p => {

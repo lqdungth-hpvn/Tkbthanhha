@@ -12,7 +12,7 @@ function ensureWeek(w) {
     const prev = Object.keys(s.weeks).map(Number).filter(x => x < +w).sort((a, b) => b - a)[0];
     let start = '';
     if (prev !== undefined && s.weeks[prev].start) { const d = new Date(s.weeks[prev].start + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 7 * (w - prev)); start = d.toISOString().slice(0, 10); }
-    s.weeks[w] = { start, khung: JSON.parse(JSON.stringify(s.khung)), chaoCo: true, sh: true, seconds: 120 };
+    s.weeks[w] = { start, khung: JSON.parse(JSON.stringify(s.khung)), chaoCo: true, sh: true, chieu: true, seconds: 120 };
   }
   for (const l of s.lop) if (!s.weeks[w].khung[l.lop] && s.khung[l.lop]) s.weeks[w].khung[l.lop] = s.khung[l.lop].slice();
   return s.weeks[w];
@@ -22,7 +22,9 @@ function input(wk) {
   const rows = eff.rows.filter(r => wk.sh || r.mon !== 'SH');
   const u = C.solverUnit();
   return { week: +week, chaoCo: wk.chaoCo, sh: wk.sh, rows, rieng: s.rieng, chung: s.chung,
-    classes: s.lop.map(l => ({ lop: l.lop, gvcn: l.gvcn, khung: C.DAYS.map((d, i) => +(wk.khung[l.lop] || [])[i] || 0) })), ...(u ? { u } : {}) };
+    classes: s.lop.map(l => ({ lop: l.lop, gvcn: l.gvcn, khung: C.DAYS.map((d, i) => +(wk.khung[l.lop] || [])[i] || 0) })), ...(u ? { u } : {}),
+    /* buổi chiều thứ 5 là một phần của cùng bộ xếp (tiết 6–8) */
+    chieu: wk.chieu ? { sessions: C.chiSessions(s).filter(x => Object.keys(x.fixed).length).map(x => ({ day: x.thu, periods: x.soTiet, fixed: x.fixed })), mon: C.CHIEU.mon } : null };
 }
 function problems(wk) {
   const s = ui.state(), eff = C.effective(s, week);
@@ -51,8 +53,7 @@ function start(wk) {
     const best = run.done.sort((a, b) => hardCount(a) - hardCount(b) || a.cost - b.cost)[0];
     const s = ui.state();
     s.weeks[run.week].result = { ...best, at: Date.now(), sig, unknown: M.unknown,
-      lop: JSON.parse(JSON.stringify(s.lop)), gv: JSON.parse(JSON.stringify(s.gv)), chaoCo: wk.chaoCo, start: wk.start,
-      chieu: window.Chieu ? window.Chieu.solve() : null };
+      lop: JSON.parse(JSON.stringify(s.lop)), gv: JSON.parse(JSON.stringify(s.gv)), chaoCo: wk.chaoCo, start: wk.start };
     ui.save(); ui.render();
   };
   try {
@@ -77,7 +78,9 @@ function stop() { if (running) running.workers.forEach(w => w.terminate()); runn
 function gridTable(res, view) {
   const { h } = ui, lops = res.lop.map(l => l.lop), get = (l, d, p) => res.grid[`${l}|${d}|${p}`];
   const slots = [];
-  C.DAYS.forEach(d => C.PERIODS.forEach(p => { if (lops.some(l => get(l, d, p))) slots.push([d, p]); }));
+  C.allSlots().forEach(([d, p]) => { if (lops.some(l => get(l, d, p))) slots.push([d, p]); });
+  /* hàng tiết: tiết 6–8 chỉ hiện khi có tiết chiều */
+  const PER = C.PERIODS.concat(Object.keys(res.grid).some(k => +k.split('|')[2] > C.PERIODS.length) ? C.AFTER.periods : []);
   const td = v => h('td', { class: v ? (v[0] === 'SH' ? 'sh' : v[0] === 'CHÀO CỜ' ? 'cc' : '') : 'none' }, v ? [h('div', null, v[0]), h('div', { class: 'muted' }, v[1])] : '');
   if (view.by === 'all') return h('div', { class: 'scroll' }, h('table', { class: 'tkb' },
     h('thead', null, h('tr', null, h('th', null, 'Thứ'), h('th', null, 'Tiết'), lops.map(l => h('th', null, l)))),
@@ -90,13 +93,13 @@ function gridTable(res, view) {
   };
   return h('div', { class: 'scroll' }, h('table', { class: 'tkb' },
     h('thead', null, h('tr', null, h('th', null, 'Tiết'), C.DAYS.map(d => h('th', null, 'Thứ ' + d)))),
-    h('tbody', null, C.PERIODS.map(p => h('tr', null, h('th', null, String(p)), C.DAYS.map(d => td(view.who ? find(d, p) : null)))))));
+    h('tbody', null, PER.map(p => h('tr', null, h('th', null, String(p)), C.DAYS.map(d => td(view.who ? find(d, p) : null)))))));
 }
 function exportData(res, wk) {
   const now = ui.state().gv.filter(g => g.ma), have = new Set(now.map(g => g.ma));
   const inGrid = new Set(Object.values(res.grid).map(v => v[1]));
   const gv = C.sortTeachers(now.concat(res.gv.filter(g => !have.has(g.ma) && inGrid.has(g.ma))).map(g => ({ ...g })));
-  return { week: +week, start: wk.start, grid: res.grid, lop: res.lop, gv, chaoCo: res.chaoCo, chieu: res.chieu };
+  return { week: +week, start: wk.start, grid: res.grid, lop: res.lop, gv, chaoCo: res.chaoCo };
 }
 function okToExport(res, wk) {
   if (!wk.start) { alert('Nhập ngày Thứ 2 của tuần trước khi xuất.'); return false; }
@@ -172,29 +175,27 @@ function results(wk) {
       res.unknown && res.unknown.length ? h('div', { class: 'warn' }, 'Quy tắc bộ xếp chưa hiểu (không áp dụng): ' + res.unknown.join('; ')) : null,
       h('div', { class: 'bar' }, hard.length ? btn('Sửa ràng buộc', () => ui.goto('rules')) : null,
         btn('Đẩy lên Xem TKB', () => publish(res, wk), 'pri'), btn('Xuất Excel', () => excel(res, wk)), btn('Xuất tkb-data.json (chỉ tuần này)', () => json(res, wk)), btn('Gộp vào tkb-data.json đang có', () => mergeJson(res, wk)))),
-    chieuBlock(res),
     h('section', null,
       h('div', { class: 'bar' }, bySelect(),
         view.by !== 'all' ? select(view.who, who, view.by === 'lop' ? 'Chọn lớp' : 'Chọn giáo viên', v => { view.who = v; ui.render(); }) : null),
-      gridTable(res, view))
+      gridTable(res, view)),
+    chiSection(res)
   ];
 }
-
-/* Buổi chiều thứ 5 (C): được xếp cùng lúc với buổi sáng, lưu trong kết quả tuần */
-function chieuBlock(res) {
-  const { h } = ui, c = res.chieu;
-  if (!c) return null;
-  const cfg = window.Chieu.CONFIG;
-  const table = c.ok ? h('div', { class: 'scroll' }, h('table', { class: 'tkb' },
-    h('thead', null, h('tr', null, h('th', null, 'Tiết'), cfg.lops.map(l => h('th', null, l)))),
-    h('tbody', null, [1, 2, 3].map(p => h('tr', null, h('th', null, String(p)), cfg.lops.map(l => {
-      const x = c.grid[l][p - 1];
-      return h('td', null, h('div', null, x.mon), h('div', { class: 'muted' }, x.gv));
-    }))))))
-    : null;
-  return h('section', null, h('h2', null, 'Buổi chiều thứ 5 (C)'),
-    h('div', { class: c.ok ? 'ok' : 'err' }, c.note),
-    table);
+/* sửa tay môn của các tiết chiều đã xếp; giáo viên theo môn (C.CHIEU.mon). Không thêm/bớt tiết. */
+function chiSection(res) {
+  const { h } = ui, keys = Object.keys(res.grid).filter(k => +k.split('|')[2] > C.PERIODS.length).sort();
+  if (!keys.length) return null;
+  const mons = Object.keys(C.CHIEU.mon);
+  return h('section', null, h('h2', null, 'Sửa tay buổi chiều'),
+    h('p', { class: 'muted' }, 'Đổi môn tiết chiều; giáo viên theo môn. Sau khi sửa, điểm kiểm tra có thể không còn đúng: nên xếp lại hoặc kiểm tra lại.'),
+    h('div', { class: 'scroll' }, h('table', null, h('tbody', null, keys.map(k => {
+      const [l, d, p] = k.split('|'), cur = res.grid[k];
+      const sel = h('select', { 'aria-label': `Môn ${l} thứ ${d} tiết ${p}`, onchange: e => { const m = e.target.value; res.grid[k] = [m, C.CHIEU.mon[m]]; res.edited = true; ui.save(); ui.render(); } },
+        (mons.includes(cur[0]) ? mons : [cur[0], ...mons]).map(m => h('option', { value: m }, m)));
+      sel.value = cur[0];
+      return h('tr', null, h('td', null, l), h('td', null, 'Thứ ' + d), h('td', null, 'Tiết ' + p), h('td', null, sel), h('td', { class: 'muted' }, cur[1] || ''));
+    })))));
 }
 
 function screen() {
@@ -211,7 +212,7 @@ function screen() {
   const time = h('select', { onchange: e => set('seconds', +e.target.value), 'aria-label': 'Thời gian xếp' }, [[30, 'Nhanh (30 giây)'], [120, 'Thường (2 phút)'], [300, 'Kỹ (5 phút)']].map(([v, t]) => h('option', { value: v }, t)));
   time.value = String(wk.seconds);
   head.append(...[
-    h('div', { class: 'bar' }, h('label', null, 'Ngày Thứ 2 ', h('input', { type: 'date', value: wk.start, onchange: e => set('start', e.target.value) })), check('Có chào cờ', 'chaoCo'), check('Có sinh hoạt (SH)', 'sh')),
+    h('div', { class: 'bar' }, h('label', null, 'Ngày Thứ 2 ', h('input', { type: 'date', value: wk.start, onchange: e => set('start', e.target.value) })), check('Có chào cờ', 'chaoCo'), check('Có sinh hoạt (SH)', 'sh'), check('Có buổi chiều thứ 5 (tiết 6–8)', 'chieu')),
     h('details', null, h('summary', null, 'Số tiết từng buổi của tuần này (0 là nghỉ)'),
       h('div', { class: 'bar' }, btn('Lấy lại khung mặc định', () => set('khung', JSON.parse(JSON.stringify(s.khung))))),
       h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, h('th', null, 'Lớp'), C.DAYS.map(d => h('th', null, 'Thứ ' + d)))),

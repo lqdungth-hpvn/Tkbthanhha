@@ -5,11 +5,14 @@ const C = typeof module !== 'undefined' ? require('./core.js') : root.Core;
 const duty = (g, isGvcn) => C.duties(g, isGvcn);
 /* chỉ số ngày, tiết (từ 0) theo cấu hình đơn vị */
 const dayIdx = () => C.DAYS.map((d, i) => i);
-/* có buổi chiều thứ 5 thì thêm tiết 6–8 (chỉ số 5–7) vào danh sách tiết */
-const perIdx = data => (data && data.chieu && data.chieu.ok ? [...C.PERIODS, ...C.AFTER.periods] : C.PERIODS).map((p, i) => i);
-/* buổi sáng tách khỏi buổi chiều khi tính tiết trống và tiết cuối buổi (tiết 5) */
-const SPLIT = C.PERIODS.length, CHI_D = C.DAYS.indexOf(C.AFTER.day);
-const sessions = (d, N) => (d === CHI_D && N > SPLIT ? [[0, SPLIT], [SPLIT, N]] : [[0, N]]);
+/* lưới có tiết chiều (tiết 6–8 của thứ 5) khi trong grid có ô ở tiết sau buổi sáng */
+let SPLIT = 0, CHI_D = new Set();
+/* đọc lại theo dữ liệu: các thứ có ô tiết sau tiết sáng là ngày có buổi chiều (chỉ số ngày từ 0) */
+const syncCfg = data => { SPLIT = C.PERIODS.length; CHI_D = new Set(Object.keys(data.grid).filter(k => +k.split('|')[2] > SPLIT).map(k => +k.split('|')[1] - 2)); };
+const hasChieu = data => Object.keys(data.grid).some(k => +k.split('|')[2] > SPLIT);
+/* chỉ số tiết (từ 0): tiết sáng, cộng tiết chiều nếu có */
+const perIdx = data => (hasChieu(data) ? [...C.PERIODS, ...C.AFTER.periods] : C.PERIODS).map((p, i) => i);
+const sessions = (d, N) => (CHI_D.has(d) && N > SPLIT ? [[0, SPLIT], [SPLIT, N]] : [[0, N]]);
 const gapOf = arr => { const on = arr.map((v, i) => (v ? i : -1)).filter(i => i >= 0); return on.length ? on[on.length - 1] - on[0] + 1 - arr.reduce((a, b) => a + b, 0) : 0; };
 const FONT = 'Times New Roman', COLS = i => { let s = ''; for (i++; i; i = (i - 1) / 26 | 0) s = String.fromCharCode(65 + (i - 1) % 26) + s; return s; };
 const T = "'TKB toàn phân hiệu'", PH = "'Phòng học'", DS = "'Danh sách GV'";
@@ -26,8 +29,8 @@ function title(data) {
 const cellText = v => !v ? '' : v[1] ? `${v[0]}\n${v[1]}` : v[0];
 
 function workbook(ExcelJS, data) {
-  const U = C.U(), DAYS = dayIdx(), PER = perIdx(data), D = DAYS.length, N = PER.length, Z = COLS(D), T5 = SPLIT - 1;
-  const ccD = U.chaoCoThu - 2, ccP = U.chaoCoTiet - 1, lastRow = 5 + D * N;
+  syncCfg(data);
+  const U = C.U(),DAYS = dayIdx(), PER = perIdx(data), D = DAYS.length, N = PER.length, Z = COLS(D), T5 = SPLIT - 1;  const ccD = U.chaoCoThu - 2, ccP = U.chaoCoTiet - 1, lastRow = 5 + D * N;
   const wb = new ExcelJS.Workbook();
   wb.calcProperties.fullCalcOnLoad = true;
   const thin = { style: 'thin' }, box = { top: thin, left: thin, bottom: thin, right: thin };
@@ -47,12 +50,8 @@ function workbook(ExcelJS, data) {
   const name = Object.fromEntries(data.gv.map(g => [g.ma, g.ten]));
   const lops = data.lop, n = lops.length, L = COLS(n + 1), gvs = data.gv, m = gvs.length;
   const gvcnOf = code => lops.find(l => l.gvcn === code);
-  /* tiết chiều thứ 5 (p từ 5) lấy từ kết quả xếp chiều, các tiết còn lại từ lưới sáng */
-  const chi = data.chieu && data.chieu.ok ? data.chieu.grid : null;
-  const cell = (lop, d, p) => {
-    if (chi && d + 2 === C.AFTER.day && p + 1 > SPLIT) { const x = (chi[lop] || [])[p - SPLIT]; return x ? [x.mon, x.gv] : undefined; }
-    return data.grid[`${lop}|${d + 2}|${p + 1}`];
-  };
+  /* một lưới cho cả sáng và chiều */
+  const cell = (lop, d, p) => data.grid[`${lop}|${d + 2}|${p + 1}`];
   const when = title(data);
 
   /* 1. TKB toàn phân hiệu */
@@ -214,20 +213,15 @@ function workbook(ExcelJS, data) {
 
 /* Một mục trong tkb-data.json của app xem TKB */
 function viewerEntry(data) {
+  syncCfg(data);
   const u = usedDays(data), ds = dates(data.start), RAW = [];
   let per = 0;
-  dayIdx().forEach(d => perIdx().forEach(p => {
+  dayIdx().forEach(d => perIdx(data).forEach(p => {
     const row = data.lop.map(l => { const v = data.grid[`${l.lop}|${d + 2}|${p + 1}`]; if (v) per = Math.max(per, p + 1); return !v ? '' : v[1] ? v.join('-') : v[0]; });
+    /* tiết sau buổi sáng chỉ ghi khi có tiết (thứ 5 tiết 6–8) */
+    if (p >= SPLIT && !row.some(Boolean)) return;
     RAW.push(`${d + 2}.${p + 1}:${row.join('|')}`);
   }));
-  /* buổi chiều thứ 5 (C): tiết 6–8 của thứ 5, lấy từ kết quả xếp chiều nếu có */
-  if (data.chieu && data.chieu.ok) {
-    const { day, periods } = window.Core.AFTER;
-    periods.forEach((p, k) => {
-      const row = data.lop.map(l => { const x = (data.chieu.grid[l.lop] || [])[k]; return x ? [x.mon, x.gv].join('-') : ''; });
-      if (row.some(Boolean)) { per = Math.max(per, p); RAW.push(`${day}.${p}:${row.join('|')}`); }
-    });
-  }
   const name = Object.fromEntries(data.gv.map(g => [g.ma, g.ten]));
   return { CLASSES: data.lop.map(l => l.lop), RAW, ROOM: Object.fromEntries(data.lop.map(l => [l.lop, [l.phong, l.gvcn]])), TEACHERS: data.gv.map(g => [g.ma, g.ten, g.loai === 'Cơ hữu' ? '' : g.loai]),
     GVCN_FULL: Object.fromEntries(data.lop.map(l => [l.gvcn, name[l.gvcn] || ''])), DAYS: u.map(d => `Thứ ${d + 2}`), DATES: u.map(d => ds[d].dm), TITLE: title(data), PER: per };

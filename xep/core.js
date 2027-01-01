@@ -3,9 +3,14 @@
 'use strict';
 /* DAYS, PERIODS và đơn vị được đổi tại chỗ theo cấu hình (useUnit), mọi nơi dùng chung một mảng */
 const DAYS = [2, 3, 4, 5, 6], PERIODS = [1, 2, 3, 4, 5];
-/* Buổi chiều thứ 5 (C): tiết 6–8 của thứ 5, chỉ dùng để liệt kê ô; không đổi PERIODS buổi sáng */
-const AFTER = { day: 5, periods: [6, 7, 8] };
-const allSlots = () => [...DAYS.flatMap(d => PERIODS.map(p => [d, p])), ...AFTER.periods.map(p => [AFTER.day, p])];
+/* Buổi chiều: AFTER.periods là các tiết chiều (đánh số tiếp sau tiết sáng), đặt theo số tiết lớn nhất của các buổi (useUnit) */
+const AFTER = { periods: [] };
+const allSlots = () => [...DAYS.flatMap(d => PERIODS.map(p => [d, p])), ...AFTER.periods.flatMap(p => chiDays().map(d => [d, p]))];
+/* Buổi chiều mặc định: mỗi dòng là một buổi (thứ, số tiết, lớp hoặc khối, môn theo tiết 1..n).
+   Ví dụ lop "10" là mọi lớp 10*, "10A10" là đúng lớp đó. */
+const CHIEU_DEFAULT = () => [{ thu: 5, soTiet: 3, lop: '10A10', mon: 'Sử, SửCĐ, Anh' }, { thu: 5, soTiet: 3, lop: '10A11', mon: 'Anh, Anh, Sử' }];
+/* giáo viên dạy từng môn buổi chiều */
+const CHIEU = { mon: { 'Anh': 'C.Nguyên', 'Sử': 'C.Thu', 'SửCĐ': 'C.Thu' } };
 const UNIT = { tenTrungTam: 'Trung tâm GDNN-GDTX Nam Sách', tenDiaDiem: 'Phân hiệu Thanh Hà', dongDiaDiem: 'HỌC TẠI PHÂN HIỆU (THANH HÀ)',
   tenTep: 'T.Ha', namHoc: '2026-2027', buoiHoc: 'Học sáng', thu7: false, soTiet: 5, chaoCoThu: 2, chaoCoTiet: 1, shThu: 0, shTiet: 0,
   dinhMuc: 17, giamCN: 4, tranPT: 150, tranNam: 200, lienTiet: 'Văn', hanChe: 'Toán, Văn', gop: 'CNCN, CNNN, CNCĐ' };
@@ -27,9 +32,25 @@ const fill = (a, from, to) => { a.length = 0; for (let i = from; i <= to; i++) a
 function useUnit(state) {
   unit = cleanUnit(state && state.cfg && state.cfg.dv);
   fill(DAYS, 2, unit.thu7 ? 7 : 6); fill(PERIODS, 1, unit.soTiet);
+  chiState = state || null;
+  const np = Math.max(0, ...chiRows(state).map(r => +r.soTiet || 0).filter(n => n <= 4));
+  fill(AFTER.periods, unit.soTiet + 1, unit.soTiet + np);
   return unit;
 }
 const words = s => String(s ?? '').split(/[,;]/).map(x => x.trim()).filter(Boolean);
+/* Buổi chiều: dòng trong state.chieu (hoặc mặc định). chiState là state đang dùng, để allSlots biết các thứ có chiều */
+let chiState = null;
+const chiRows = (state = chiState) => (state && Array.isArray(state.chieu) ? state.chieu : CHIEU_DEFAULT());
+/* đối chiếu lớp: {thu, soTiet, fixed: {lớp: [môn tiết 1..n]}}; lop là tên lớp hoặc tiền tố khối (10 = mọi lớp 10*) */
+function chiSessions(state = chiState) {
+  const lops = ((state || chiState || {}).lop || []).map(l => l.lop);
+  return chiRows(state).map(r => {
+    const toks = words(r.lop), fixed = {};
+    for (const l of lops) if (toks.some(t => l === t || l.startsWith(t))) fixed[l] = words(r.mon);
+    return { thu: +r.thu, soTiet: +r.soTiet, fixed, raw: r };
+  });
+}
+const chiDays = (state = chiState) => [...new Set(chiSessions(state).filter(s => Object.keys(s.fixed).length).map(s => s.thu))].sort((a, b) => a - b);
 const fileTag = () => unit.tenTep.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^A-Za-z0-9.-]/g, '') || 'DonVi';
 /* phần cấu hình bộ xếp cần; trả về null nếu giống mặc định */
 function solverUnit() {
@@ -179,7 +200,9 @@ function validate(state, week) {
     if (!r.lop || !r.mon || !r.gv) errors.push(`PCCM thiếu lớp, môn hoặc giáo viên: "${id.trim()}".`);
     if (r.lop && !lops.has(r.lop)) errors.push(`PCCM: lớp ${r.lop} không có trong danh sách lớp.`);
     if (r.gv && !gvs.has(r.gv)) errors.push(`PCCM: "${r.gv}" không có trong danh sách giáo viên.`);
-    if (!Number.isInteger(r.tiet) || r.tiet <= 0) errors.push(`PCCM ${id}: số tiết phải là số nguyên lớn hơn 0.`);
+    /* 0 tiết buổi sáng là môn đã chuyển hết sang buổi chiều (vd SửCĐ 10A10): không báo lỗi */
+    if (r.tiet === 0) continue;
+    if (!Number.isInteger(r.tiet) || r.tiet < 0) errors.push(`PCCM ${id}: số tiết phải là số nguyên không âm.`);
     if (seen.has(id)) warns.push(`PCCM có dòng trùng: ${id}.`);
     seen.add(id);
   }
@@ -208,6 +231,21 @@ function validate(state, week) {
     if (['Nghỉ ngày', 'Nghỉ tự chọn'].includes(r.loai) && ['', 'tất cả'].includes(txt(r.thu).toLowerCase())) errors.push(`${at}: cần ghi rõ Thứ.`);
     if (r.loai.startsWith('Tối đa') && !(Number.isInteger(r.val) && r.val >= 0)) errors.push(`${at}: cần ghi Giá trị là số.`);
     if (r.loai === 'Không trùng giờ' && !gvs.has(r.val)) errors.push(`${at}: Giá trị phải là giáo viên trong danh sách.`);
+  }
+  /* buổi chiều: thứ, số tiết, môn đủ theo tiết và có giáo viên, mỗi lớp không hai buổi cùng thứ */
+  const seenCh = new Set();
+  for (const s of chiSessions(state)) {
+    const at = `Buổi chiều thứ ${s.thu} (${s.raw.lop || '?'})`;
+    if (!DAYS.includes(s.thu)) errors.push(`${at}: thứ phải là ngày học trong tuần.`);
+    if (!(s.soTiet >= 1 && s.soTiet <= 4)) errors.push(`${at}: số tiết từ 1 đến 4.`);
+    if (!Object.keys(s.fixed).length) warns.push(`${at}: không khớp lớp nào.`);
+    for (const [l, mons] of Object.entries(s.fixed)) {
+      if (mons.length !== s.soTiet) errors.push(`${at}: lớp ${l} có ${mons.length} môn nhưng ${s.soTiet} tiết.`);
+      for (const m of mons) if (!CHIEU.mon[m]) errors.push(`${at}: môn "${m}" chưa có giáo viên buổi chiều.`);
+      const k = l + '|' + s.thu;
+      if (seenCh.has(k)) errors.push(`Lớp ${l} có hai buổi chiều cùng thứ ${s.thu}.`);
+      seenCh.add(k);
+    }
   }
   for (const r of state.chung) for (const g of exempt(r)) if (!gvs.has(g)) errors.push(`Quy tắc "${r.ten}": "${g}" ở cột Miễn áp dụng không có trong danh sách giáo viên.`);
   const tc = byTeacher(eff.rows);
@@ -345,6 +383,6 @@ function writeTemplate(XLSX, state) {
   return wb;
 }
 
-const api = { UNIT, U: () => unit, useUnit, cleanUnit, solverUnit, fileTag, words, DAYS, PERIODS, AFTER, allSlots,TYPES, LEVELS, emptyState, numberList, inWeek, effective, validate, capacity, byClass, byTeacher, slotsOfClass, isTemplate, isTimetable, readTemplate, readTimetable, diffPccm, writeTemplate, exempt, num, txt, defaultRules, sortTeachers, duties, norm };
+const api = { UNIT, U: () => unit, useUnit, cleanUnit, solverUnit, fileTag, words, DAYS, PERIODS, AFTER, allSlots, CHIEU, CHIEU_DEFAULT, chiRows, chiSessions, chiDays, TYPES, LEVELS, emptyState, numberList, inWeek, effective, validate, capacity, byClass, byTeacher, slotsOfClass, isTemplate, isTimetable, readTemplate, readTimetable, diffPccm, writeTemplate, exempt, num, txt, defaultRules, sortTeachers, duties, norm };
 if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(this);
