@@ -344,7 +344,7 @@ function loadXlsx(file){
 }
 $('cap').onclick=()=>$('fx').click();
 $('fx').onchange=e=>{if(e.target.files[0])loadXlsx(e.target.files[0]);e.target.value=''};
-/* Excel đủ sheet cho tuần đang xem (không cần đăng nhập): dùng mã xuất của xep/, nạp khi bấm */
+/* Excel 3 sheet cho tuần đang xem (TKB toàn phân hiệu, xem theo lớp, xem theo GV; không cần đăng nhập): dùng mã xuất của xep/, nạp khi bấm */
 const EXCEL_LIBS=['xep/vendor/exceljs.min.js','xep/core.js','xep/export.js'];
 const libLoaded={};
 const loadLib=src=>libLoaded[src]||(libLoaded[src]=new Promise((ok,err)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>{delete libLoaded[src];err(new Error('không tải được '+src))};document.head.appendChild(s)}));
@@ -364,7 +364,7 @@ $('xuatTuan').onclick=async()=>{
       lop:D.CLASSES.map(l=>({lop:l,gvcn:D.ROOM[l][1],phong:D.ROOM[l][0]})),
       gv:D.TEACHERS.map(t=>({ma:t[0],ten:t[1],loai:t[2]||'Cơ hữu'})),
       chaoCo:Object.values(grid).some(v=>v[0]==='CHÀO CỜ')};
-    const out=Export.workbook(ExcelJS,data);await out.protect();
+    const out=Export.workbook(ExcelJS,data,{mode:'viewer'});await out.protect();
     const buf=await out.wb.xlsx.writeBuffer();
     const name='TKB_T.Ha_Tuan'+(w.no||0)+'_'+iso(w.mon).slice(2).replace(/-/g,'')+'.xlsx';
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download=name;document.body.appendChild(a);a.click();a.remove();

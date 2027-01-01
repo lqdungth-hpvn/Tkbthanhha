@@ -1,4 +1,7 @@
-/* Xuất TKB một tuần theo bố cục mẫu "TKB toàn phân hiệu": Thứ | Buổi | Tiết | các lớp.
+/* Xuất TKB theo bố cục mẫu "TKB toàn phân hiệu": Thứ | Buổi | Tiết | các lớp.
+   mode 'full'   : admin, 6 sheet (TKB, Xem theo lớp, Xem theo GV, Tổng hợp GV, Danh sách GV, Phòng học), công thức nối nhau.
+   mode 'viewer' : người xem, 3 sheet (TKB, Xem theo lớp, Xem theo GV); tra cứu nằm trong cột ẩn của chính sheet.
+   mode 'tkb'    : một sheet TKB (giá trị tĩnh), dùng cho xuất theo đợt kèm mục lục.
    Buổi chiều của một thứ chỉ hiện khi thứ đó có tiết chiều được phân công. Có mục cho tkb-data.json. */
 (function (root) {
 'use strict';
@@ -23,6 +26,8 @@ const FONT = 'Times New Roman', COLS = i => { let s = ''; for (i++; i; i = (i - 
 const T = "'TKB toàn phân hiệu'", PH = "'Phòng học'", DS = "'Danh sách GV'";
 /* cột lớp đầu tiên là D (A: Thứ, B: Buổi, C: Tiết) */
 const CC = 3;
+/* chiều rộng cột của sheet xem theo lớp / GV */
+const VW = 28;
 
 function dates(start) {
   const [y, m, d] = start.split('-').map(Number);
@@ -34,12 +39,33 @@ function title(data) {
   return `Tuần ${data.week} (${a.dm}/${a.y} - ${b.dm}/${b.y})`;
 }
 const cellText = v => !v ? '' : v[1] ? `${v[0]}\n${v[1]}` : v[0];
+const isoVi = iso => iso.split('-').reverse().join('/');
+const isoAdd = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+/* số dòng ước lượng của một ô, và chiều cao dòng vừa chữ */
+const textLines = (text, width, size) => {
+  const cap = Math.max(4, Math.floor(width * 11 / size));
+  return String(text == null ? '' : text).split('\n').reduce((a, s) => a + Math.max(1, Math.ceil(s.length / cap)), 0);
+};
+const rowH = (texts, width, size, min) => Math.max(min, Math.ceil(Math.max(1, ...texts.map(t => textLines(t, width, size))) * size * 1.35) + 8);
 
-function workbook(ExcelJS, data) {
+/* Nhãn một đợt: "Đợt 11: Từ tuần 14-16 (từ 07/12/2026 đến 25/12/2026), nghỉ ngày ..."
+   g = {idx, wFrom, wTo, first, last} với first/last là dữ liệu tuần đầu/cuối của đợt; nghi = ngày nghỉ lễ */
+function dotLabel(g, nghi) {
+  const ds0 = dates(g.first.start), u0 = usedDays(g.first), ds1 = dates(g.last.start), u1 = usedDays(g.last);
+  const a = ds0[u0[0] || 0], b = ds1[u1.length ? u1[u1.length - 1] : ds1.length - 1];
+  const lo = g.first.start, hi = isoAdd(g.last.start, 6);
+  const hol = (nghi || []).filter(h => h.tu && h.den && h.tu <= hi && h.den >= lo).sort((x, y) => (x.tu < y.tu ? -1 : 1))
+    .map(h => (h.tu === h.den ? isoVi(h.tu) : isoVi(h.tu) + '–' + isoVi(h.den)) + (h.ten ? ' (' + h.ten + ')' : ''));
+  const wl = g.wFrom === g.wTo ? `Tuần ${g.wFrom}` : `Từ tuần ${g.wFrom}-${g.wTo}`;
+  return `${g.idx ? `Đợt ${g.idx}: ` : ''}${wl} (từ ${a.dm}/${a.y} đến ${b.dm}/${b.y})` + (hol.length ? `, nghỉ ngày ${hol.join(', ')}` : '');
+}
+
+function workbook(ExcelJS, data, opt = {}) {
+  const mode = opt.mode || 'full', VIEW = mode === 'viewer', FULL = mode === 'full';
   syncCfg(data);
   const U = C.U(), DAYS = dayIdx(), PER = perIdx(), N = PER.length, D = DAYS.length, T5 = SPLIT - 1;
   const ccD = U.chaoCoThu - 2, ccP = U.chaoCoTiet - 1;
-  const wb = new ExcelJS.Workbook();
+  const wb = opt.wb || new ExcelJS.Workbook();
   wb.calcProperties.fullCalcOnLoad = true;
   const thin = { style: 'thin' }, box = { top: thin, left: thin, bottom: thin, right: thin };
   const fill = c => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + c } });
@@ -62,7 +88,17 @@ function workbook(ExcelJS, data) {
   const C0 = colOf(0), Lc = colOf(n - 1), Z = COLS(D), HL = COLS(Math.max(CC + n - 1, 10));
   /* một lưới cho cả sáng và chiều: cell(lớp, ngày chỉ số, tiết chỉ số từ 0) */
   const cell = (lop, d, p) => data.grid[`${lop}|${d + 2}|${p + 1}`];
-  const when = title(data);
+  const when = opt.label || title(data);
+
+  /* Tra cứu cho các sheet xem: sheet Phòng học / Danh sách GV (full), hoặc cột ẩn trên chính sheet xem (viewer) */
+  const L0 = 2 * D + 4, lk = i => COLS(L0 + i);
+  const LS = VIEW ? { pre: '', lop: lk(0), ten: lk(1), phong: lk(2), ma: lk(3) } : { pre: PH + '!', lop: 'A', ten: 'B', phong: 'C', ma: 'D' };
+  const TS = VIEW ? { pre: '', ma: lk(4), ten: lk(5) } : { pre: DS + '!', ten: 'B', ma: 'D' };
+  const rg = (s, col, k) => `${s.pre}$${col}$2:$${col}$${k + 1}`;
+  const putLk = (s, i, r, v) => put(s, lk(i) + (r + 2), v, { align: null });
+  const writeLops = s => lops.forEach((l, r) => { putLk(s, 0, r, l.lop); putLk(s, 1, r, name[l.gvcn] || ''); putLk(s, 2, r, l.phong); putLk(s, 3, r, l.gvcn); });
+  const writeTeachers = s => gvs.forEach((g, r) => { putLk(s, 4, r, g.ma); putLk(s, 5, r, g.ten); });
+  const hideLk = s => { for (let i = 0; i < 6; i++) s.getColumn(L0 + i + 1).hidden = true; };
 
   /* Bố cục hàng: sáng 1..SPLIT; chiều chỉ với ngày có tiết chiều */
   const LAY = [];
@@ -80,12 +116,14 @@ function workbook(ExcelJS, data) {
   const lastRow = 5 + LAY.length;
 
   /* 1. TKB toàn phân hiệu */
-  const ws = wb.addWorksheet('TKB toàn phân hiệu', { views: [{ state: 'frozen', xSplit: 3, ySplit: 5 }] });
+  const ws = wb.addWorksheet(opt.name || 'TKB toàn phân hiệu', { views: [{ state: 'frozen', xSplit: 3, ySplit: 5 }] });
   ws.getColumn(1).width = 9; ws.getColumn(2).width = 8; ws.getColumn(3).width = 7;
   for (let i = 0; i < n; i++) ws.getColumn(CC + 1 + i).width = 15.5;
   const rightCol = COLS(Math.max(CC + 1, CC + n - 6));
   ws.mergeCells('A1:C1'); put(ws, 'A1', U.tenTrungTam.toUpperCase(), { bold: true, align: { horizontal: 'left' } });
-  ws.mergeCells(`${rightCol}1:${HL}1`); put(ws, `${rightCol}1`, 'Từ ' + when.charAt(0).toLowerCase() + when.slice(1), { italic: true, align: { horizontal: 'right' } });
+  ws.mergeCells(`${rightCol}1:${HL}1`);
+  if (opt.label) { put(ws, `${rightCol}1`, opt.label, { size: 11, bold: true, italic: true, align: { horizontal: 'right', vertical: 'middle', wrapText: true } }); ws.getRow(1).height = 30; }
+  else put(ws, `${rightCol}1`, 'Từ ' + when.charAt(0).toLowerCase() + when.slice(1), { italic: true, align: { horizontal: 'right' } });
   ws.mergeCells(`A2:${HL}2`); put(ws, 'A2', `THỜI KHOÁ BIỂU NĂM HỌC ${U.namHoc} - ${U.buoiHoc.toUpperCase()}`, { size: 18, bold: true, color: '1F3864' });
   ws.mergeCells(`A3:${HL}3`); put(ws, 'A3', U.dongDiaDiem, { size: 14, bold: true });
   ws.mergeCells('A4:C4'); put(ws, 'A4', 'Phòng/GVCN', { size: 11, border: box, fill: 'D9E1F2' });
@@ -94,7 +132,8 @@ function workbook(ExcelJS, data) {
   put(ws, 'C5', 'Tiết', { size: 11, bold: true, border: box, fill: 'D9E1F2' });
   lops.forEach((l, i) => {
     const c = colOf(i);
-    put(ws, c + '4', f(`${PH}!C${i + 2}&" - "&${PH}!D${i + 2}`, `${l.phong} - ${l.gvcn}`), { size: 11, border: box, fill: 'D9E1F2' });
+    const head = `${l.phong} - ${l.gvcn}`;
+    put(ws, c + '4', FULL ? f(`${PH}!C${i + 2}&" - "&${PH}!D${i + 2}`, head) : head, { size: 11, border: box, fill: 'D9E1F2' });
     put(ws, c + '5', l.lop, { size: 11, bold: true, border: box, fill: 'D9E1F2' });
   });
   LAY.forEach((e, i) => {
@@ -113,14 +152,21 @@ function workbook(ExcelJS, data) {
   });
   DAYS.forEach(d => { const s = span.get('d' + d); if (s) ws.mergeCells(`A${s[0]}:A${s[1]}`); });
   for (const [k, s] of span) if (k.includes('|') && s[0] !== s[1]) ws.mergeCells(`B${s[0]}:B${s[1]}`);
-  [24, 34, 27, 26, 24].forEach((h, i) => ws.getRow(i + 1).height = h);
+  [24, 34, 27, 26, 24].forEach((h, i) => { if (!(opt.label && i === 0)) ws.getRow(i + 1).height = h; });
   page(ws, `A1:${HL}${lastRow}`);
+
+  /* Hoàn tất: bỏ dyDescent (Excel cắt chữ) và trả về bản để bảo vệ */
+  const finish = () => {
+    wb.worksheets.forEach(s => { s.properties.dyDescent = undefined; });
+    return { wb, protect: async () => { for (const s of ['Xem TKB lớp', 'Xem TKB giáo viên', 'Tổng hợp GV']) { const sh = wb.getWorksheet(s); if (sh) await sh.protect('0000', { spinCount: 1000, formatCells: true, formatColumns: true, formatRows: true }); } } };
+  };
+  if (mode === 'tkb') return finish();
 
   /* 2, 3. Xem theo lớp / giáo viên: hàng là tiết sáng và tiết chiều của cả lưới */
   const rowLabel = p => (p < SPLIT ? p + 1 : `Chiều ${p - SPLIT + 1}`);
-  const viewSheet = (sheet, heading, widthA, height, sub, label, choice, list) => {
+  const viewSheet = (sheet, heading, widthA, sub, label, choice, list) => {
     const v = wb.addWorksheet(sheet);
-    v.getColumn(1).width = widthA; for (let c = 2; c <= D + 1; c++) v.getColumn(c).width = 24;
+    v.getColumn(1).width = widthA; for (let c = 2; c <= D + 1; c++) v.getColumn(c).width = VW;
     v.mergeCells(`A1:${Z}1`); put(v, 'A1', heading, { size: 18, bold: true, color: '1F3864' });
     v.mergeCells(`A2:${Z}2`); put(v, 'A2', sub, { italic: true });
     put(v, 'A3', label, { bold: true });
@@ -128,25 +174,31 @@ function workbook(ExcelJS, data) {
     b3.protection = { locked: false };
     b3.dataValidation = { type: 'list', allowBlank: false, formulae: [list] };
     ['Tiết', ...C.DAYS.map(d => 'Thứ ' + d)].forEach((t, i) => put(v, COLS(i) + '4', t, { bold: true, size: 13, border: box, fill: 'D9E1F2' }));
-    for (const p of PER) { v.getRow(5 + p).height = height; put(v, 'A' + (5 + p), rowLabel(p), { bold: true, size: 13, border: box }); }
+    for (const p of PER) put(v, 'A' + (5 + p), rowLabel(p), { bold: true, size: 13, border: box });
     [36, 26, 30, 30].forEach((h, i) => v.getRow(i + 1).height = h);
     return v;
   };
   const wide = { verticalCentered: true, margins: { left: .79, right: .79, top: .79, bottom: .79, header: .3, footer: .3 } };
   const first = lops[0];
-  const vl = viewSheet('Xem TKB lớp', 'XEM THỜI KHOÁ BIỂU THEO LỚP', 12, 66, f(`"Lớp "&B3&" - Năm học ${U.namHoc} - ${U.buoiHoc} - ${when}"`, `Lớp ${first.lop} - Năm học ${U.namHoc} - ${U.buoiHoc} - ${when}`), 'Chọn lớp:', first.lop, `${PH}!$A$2:$A$${n + 1}`);
-  put(vl, 'C3', 'Phòng học:', { bold: true }); put(vl, 'D3', f(`INDEX(${PH}!$C$2:$C$${n + 1},MATCH($B$3,${PH}!$A$2:$A$${n + 1},0))`, first.phong));
-  put(vl, 'E3', 'GVCN:', { bold: true }); put(vl, 'F3', f(`INDEX(${PH}!$B$2:$B$${n + 1},MATCH($B$3,${PH}!$A$2:$A$${n + 1},0))`, name[first.gvcn] || ''));
+  const vl = viewSheet('Xem TKB lớp', 'XEM THỜI KHOÁ BIỂU THEO LỚP', 12, f(`"Lớp "&B3&" - Năm học ${U.namHoc} - ${U.buoiHoc} - ${when}"`, `Lớp ${first.lop} - Năm học ${U.namHoc} - ${U.buoiHoc} - ${when}`), 'Chọn lớp:', first.lop, rg(LS, LS.lop, n));
+  put(vl, 'C3', 'Phòng học:', { bold: true }); put(vl, 'D3', f(`INDEX(${rg(LS, LS.phong, n)},MATCH($B$3,${rg(LS, LS.lop, n)},0))`, first.phong));
+  put(vl, 'E3', 'GVCN:', { bold: true }); put(vl, 'F3', f(`INDEX(${rg(LS, LS.ten, n)},MATCH($B$3,${rg(LS, LS.lop, n)},0))`, name[first.gvcn] || ''));
+  const lopTexts = PER.map(() => []);
   for (const p of PER) DAYS.forEach(d => {
     const r = rowOf.get(d + '|' + p);
     if (r === undefined) { put(vl, COLS(d + 1) + (5 + p), null, { size: 13, border: box }); return; }
-    put(vl, COLS(d + 1) + (5 + p), f(`INDEX(${T}!$${C0}$${r}:$${Lc}$${r},MATCH($B$3,${T}!$${C0}$5:$${Lc}$5,0))&""`, cellText(cell(first.lop, d, p))), { size: 13, border: box });
+    const txt = cellText(cell(first.lop, d, p));
+    lopTexts[p].push(txt);
+    put(vl, COLS(d + 1) + (5 + p), f(`INDEX(${T}!$${C0}$${r}:$${Lc}$${r},MATCH($B$3,${T}!$${C0}$5:$${Lc}$5,0))&""`, txt), { size: 13, border: box });
   });
+  for (const p of PER) vl.getRow(5 + p).height = rowH(lopTexts[p], VW, 13, 50);
+  if (VIEW) { writeLops(vl); hideLk(vl); }
   page(vl, `A1:${Z}${4 + N}`, wide);
 
   const g0 = gvs[0].ma;
-  const vg = viewSheet('Xem TKB giáo viên', 'XEM THỜI KHOÁ BIỂU THEO GIÁO VIÊN', 17, 62, f(`"Thời khoá biểu GV: "&INDEX(${DS}!$B$2:$B$${m + 1},MATCH($B$3,${DS}!$D$2:$D$${m + 1},0))&" - ${when}"`, `Thời khoá biểu GV: ${gvs[0].ten} - ${when}`), 'Chọn giáo viên:', g0, `${DS}!$D$2:$D$${m + 1}`);
+  const vg = viewSheet('Xem TKB giáo viên', 'XEM THỜI KHOÁ BIỂU THEO GIÁO VIÊN', 17, f(`"Thời khoá biểu GV: "&INDEX(${rg(TS, TS.ten, m)},MATCH($B$3,${rg(TS, TS.ma, m)},0))&" - ${when}"`, `Thời khoá biểu GV: ${gvs[0].ten} - ${when}`), 'Chọn giáo viên:', g0, rg(TS, TS.ma, m));
   let count = 0;
+  const gvTexts = PER.map(() => []);
   for (const p of PER) DAYS.forEach(d => {
     const r = rowOf.get(d + '|' + p), cellRef = COLS(d + 1) + (5 + p);
     if (r === undefined) { put(vg, cellRef, null, { size: 13, border: box }); return; }
@@ -158,17 +210,21 @@ function workbook(ExcelJS, data) {
     let formula = `IF(${helper}=0,"",INDEX(${T}!$${C0}$5:$${Lc}$5,${helper})&" "&LEFT(${at},FIND(CHAR(10),${at})-1))`;
     let result = idx ? `${lops[idx - 1].lop} ${cell(lops[idx - 1].lop, d, p)[0]}` : '';
     if (d === ccD && p === ccP && data.chaoCo) {
-      formula = `IF(COUNTIF(${PH}!$D$2:$D$${n + 1},$B$3)>0,"CHÀO CỜ ("&INDEX(${PH}!$A$2:$A$${n + 1},MATCH($B$3,${PH}!$D$2:$D$${n + 1},0))&")",${formula})`;
+      formula = `IF(COUNTIF(${rg(LS, LS.ma, n)},$B$3)>0,"CHÀO CỜ ("&INDEX(${rg(LS, LS.lop, n)},MATCH($B$3,${rg(LS, LS.ma, n)},0))&")",${formula})`;
       if (gvcnOf(g0)) result = `CHÀO CỜ (${gvcnOf(g0).lop})`;
     }
+    gvTexts[p].push(result);
     put(vg, cellRef, f(formula, result), { size: 13, border: box });
   });
   const tot = 5 + N, box5 = `B5:${Z}${4 + N}`;
   put(vg, 'A' + tot, 'Số tiết thực dạy:', { bold: true }); put(vg, 'B' + tot, f(`COUNTIF(${box5},"?*")-COUNTIF(${box5},"* SH")-COUNTIF(${box5},"CHÀO CỜ*")`, count), { bold: true });
   vg.getRow(tot).height = 30;
+  for (const p of PER) vg.getRow(5 + p).height = rowH(gvTexts[p], VW, 13, 46);
   for (let c = D + 2; c <= 2 * D + 3; c++) vg.getColumn(c).hidden = true;
+  if (VIEW) { writeLops(vg); writeTeachers(vg); hideLk(vg); }
   page(vg, `A1:${Z}${tot}`, wide);
 
+  if (FULL) {
   /* 4. Tổng hợp GV: số tiết không tính SH và chào cờ; tiết trống, buổi 1 tiết, tiết 5 tính theo thời gian có mặt */
   const th = wb.addWorksheet('Tổng hợp GV', { views: [{ state: 'frozen', xSplit: 3, ySplit: 4 }] });
   /* cột: 4 cột đầu, D cột ngày, rồi các cột cộng từ J0 */
@@ -237,19 +293,46 @@ function workbook(ExcelJS, data) {
   warn(`${cP}5:${cP}${end}`, `${cP}5>2`, 'F8CBAD'); warn(`${cQ}5:${cQ}${end}`, `${cQ}5>0`, 'FFE699'); warn(`${cS}5:${cS}${end}`, `${cS}5="Không"`, 'FFE699');
   page(th, `A1:${LC}${tr}`, { fitToHeight: 0 });
 
-  /* 5. Danh sách GV, 6. Phòng học */
-  const table = (sheet, head, rows, widths) => {
+  /* 5. Danh sách GV, 6. Phòng học: cột và dòng tự vừa chữ */
+  const table = (sheet, head, rows, minW) => {
     const s = wb.addWorksheet(sheet);
+    const all = [head, ...rows].map(r => r.map(v => (v === '' || v == null ? '' : String(v))));
+    const widths = head.map((_, i) => Math.min(48, Math.max(minW[i], Math.ceil(Math.max(...all.map(r => Math.max(...r[i].split('\n').map(x => x.length)))) * 1.1) + 3)));
     widths.forEach((w, i) => s.getColumn(i + 1).width = w);
-    [head, ...rows].forEach((row, r) => row.forEach((v, i) => put(s, COLS(i) + (r + 1), v === '' ? null : v, { bold: r === 0, border: box, fill: r === 0 ? 'D9E1F2' : null, align: r === 0 || typeof v === 'number' || /^P\.|^\d+A/.test(v) ? center : { vertical: 'middle', horizontal: 'left', indent: 1 } })));
-    for (let r = 1; r <= rows.length + 1; r++) s.getRow(r).height = r === 1 ? 30 : 22;
+    [head, ...rows].forEach((row, r) => {
+      row.forEach((v, i) => put(s, COLS(i) + (r + 1), v === '' ? null : v, { bold: r === 0, border: box, fill: r === 0 ? 'D9E1F2' : null, align: r === 0 || typeof v === 'number' || /^P\.|^\d+A/.test(v) ? center : { vertical: 'middle', horizontal: 'left', wrapText: true, indent: 1 } }));
+      s.getRow(r + 1).height = Math.max(r === 0 ? 30 : 22, ...all[r].map((t, i) => Math.ceil(textLines(t, widths[i], 12) * 12 * 1.35) + 8));
+    });
     page(s, `A1:${COLS(head.length - 1)}${rows.length + 1}`, { orientation: 'portrait', fitToHeight: 0 });
   };
   table('Danh sách GV', ['STT', 'Họ và tên', 'Viết tắt', 'Mã tra cứu (theo TKB)', 'Ghi chú'], gvs.map((g, i) => [i + 1, g.ten, g.ma, g.ma, g.loai && g.loai !== 'Cơ hữu' ? g.loai : '']), [7, 30, 15, 26, 24]);
   table('Phòng học', ['Lớp', 'Giáo viên chủ nhiệm', 'Phòng học', 'Viết tắt GVCN', 'Ghi chú'], lops.map(l => [l.lop, name[l.gvcn] || '', l.phong, l.gvcn, '']), [9, 30, 13, 18, 20]);
-  /* ExcelJS ghi mặc định dyDescent=55 làm Excel hiển thị lệch, cắt chữ: bỏ thuộc tính này */
-  wb.worksheets.forEach(s => { s.properties.dyDescent = undefined; });
-  return { wb, protect: async () => { for (const s of ['Xem TKB lớp', 'Xem TKB giáo viên', 'Tổng hợp GV']) await wb.getWorksheet(s).protect('0000', { spinCount: 1000, formatCells: true, formatColumns: true, formatRows: true }); } };
+  }
+  return finish();
+}
+
+/* Xuất nhiều đợt: mỗi đợt một sheet "TKB toàn phân hiệu" (A4 ngang, vừa trang), đầu tiên là trang mục lục có liên kết.
+   groups: [{sheet, label, data}] với data là dữ liệu của tuần đầu đợt. */
+function multiWorkbook(ExcelJS, groups) {
+  const wb = new ExcelJS.Workbook();
+  const U = C.U(), cv = wb.addWorksheet('Mục lục');
+  cv.getColumn(1).width = 7; cv.getColumn(2).width = 120;
+  const st = (c, o) => { c.font = { name: FONT, size: o.size || 12, bold: !!o.bold, italic: !!o.italic, color: o.color ? { argb: 'FF' + o.color } : undefined, underline: !!o.underline }; c.alignment = { horizontal: o.h || 'left', vertical: 'middle', wrapText: true }; return c; };
+  cv.mergeCells('A1:B1'); st(cv.getCell('A1'), { bold: true, size: 14, h: 'center' }).value = U.tenTrungTam.toUpperCase();
+  cv.mergeCells('A2:B2'); st(cv.getCell('A2'), { bold: true, size: 16, color: '1F3864', h: 'center' }).value = `THỜI KHOÁ BIỂU NĂM HỌC ${U.namHoc} - ${U.buoiHoc.toUpperCase()}`;
+  cv.mergeCells('A3:B3'); st(cv.getCell('A3'), { bold: true, size: 13, h: 'center' }).value = U.dongDiaDiem;
+  cv.mergeCells('A5:B5'); st(cv.getCell('A5'), { bold: true, size: 13 }).value = 'MỤC LỤC (bấm vào tên để mở sheet)';
+  cv.getRow(1).height = 26; cv.getRow(2).height = 30; cv.getRow(3).height = 24; cv.getRow(5).height = 26;
+  groups.forEach((g, i) => {
+    const r = 6 + i;
+    st(cv.getCell('A' + r), { h: 'center' }).value = i + 1;
+    const c = st(cv.getCell('B' + r), { color: '0563C1', underline: true });
+    c.value = { text: g.label, hyperlink: `#'${g.sheet}'!A1`, tooltip: 'Mở ' + g.sheet };
+    cv.getRow(r).height = Math.max(22, Math.ceil(textLines(g.label, 120, 12) * 12 * 1.35) + 8);
+  });
+  cv.pageSetup = { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 1, horizontalCentered: true, printArea: `A1:B${5 + groups.length}` };
+  for (const g of groups) workbook(ExcelJS, g.data, { mode: 'tkb', wb, name: g.sheet, label: g.label });
+  return { wb, protect: async () => {} };
 }
 
 /* Một mục trong tkb-data.json của app xem TKB */
@@ -268,6 +351,6 @@ function viewerEntry(data) {
     GVCN_FULL: Object.fromEntries(data.lop.map(l => [l.gvcn, name[l.gvcn] || ''])), DAYS: u.map(d => `Thứ ${d + 2}`), DATES: u.map(d => ds[d].dm), TITLE: title(data), PER: per };
 }
 
-const api = { workbook, viewerEntry, title, dates };
+const api = { workbook, multiWorkbook, dotLabel, viewerEntry, title, dates };
 if (typeof module !== 'undefined') module.exports = api; else root.Export = api;
 })(this);
