@@ -1,21 +1,28 @@
-/* Xuất TKB một tuần: Excel đủ sheet như mẫu tuần 14, và mục cho tkb-data.json */
+/* Xuất TKB một tuần theo bố cục mẫu "TKB toàn phân hiệu": Thứ | Buổi | Tiết | các lớp.
+   Buổi chiều của một thứ chỉ hiện khi thứ đó có tiết chiều được phân công. Có mục cho tkb-data.json. */
 (function (root) {
 'use strict';
 const C = typeof module !== 'undefined' ? require('./core.js') : root.Core;
 const duty = (g, isGvcn) => C.duties(g, isGvcn);
-/* chỉ số ngày, tiết (từ 0) theo cấu hình đơn vị */
+/* chỉ số ngày (từ 0) theo cấu hình đơn vị */
 const dayIdx = () => C.DAYS.map((d, i) => i);
-/* lưới có tiết chiều (tiết 6–8 của thứ 5) khi trong grid có ô ở tiết sau buổi sáng */
-let SPLIT = 0, CHI_D = new Set();
-/* đọc lại theo dữ liệu: các thứ có ô tiết sau tiết sáng là ngày có buổi chiều (chỉ số ngày từ 0) */
-const syncCfg = data => { SPLIT = C.PERIODS.length; CHI_D = new Set(Object.keys(data.grid).filter(k => +k.split('|')[2] > SPLIT).map(k => +k.split('|')[1] - 2)); };
-const hasChieu = data => Object.keys(data.grid).some(k => +k.split('|')[2] > SPLIT);
-/* chỉ số tiết (từ 0): tiết sáng, cộng tiết chiều nếu có */
-const perIdx = data => (hasChieu(data) ? [...C.PERIODS, ...C.AFTER.periods] : C.PERIODS).map((p, i) => i);
+/* SPLIT: số tiết sáng. Tiết chiều có số tiết > SPLIT. CHI_D: chỉ số ngày có tiết chiều. CHI_K: số tiết chiều lớn nhất */
+let SPLIT = 0, CHI_D = new Set(), CHI_K = 0;
+const tNo = k => +k.split('|')[2];
+const syncCfg = data => {
+  SPLIT = C.PERIODS.length;
+  const ks = Object.keys(data.grid);
+  CHI_D = new Set(ks.filter(k => tNo(k) > SPLIT).map(k => +k.split('|')[1] - 2));
+  CHI_K = Math.max(0, ...ks.map(k => tNo(k) - SPLIT));
+};
+/* chỉ số tiết (từ 0) của cả lưới: tiết sáng, rồi tiết chiều */
+const perIdx = () => Array.from({ length: SPLIT + CHI_K }, (_, i) => i);
 const sessions = (d, N) => (CHI_D.has(d) && N > SPLIT ? [[0, SPLIT], [SPLIT, N]] : [[0, N]]);
 const gapOf = arr => { const on = arr.map((v, i) => (v ? i : -1)).filter(i => i >= 0); return on.length ? on[on.length - 1] - on[0] + 1 - arr.reduce((a, b) => a + b, 0) : 0; };
 const FONT = 'Times New Roman', COLS = i => { let s = ''; for (i++; i; i = (i - 1) / 26 | 0) s = String.fromCharCode(65 + (i - 1) % 26) + s; return s; };
 const T = "'TKB toàn phân hiệu'", PH = "'Phòng học'", DS = "'Danh sách GV'";
+/* cột lớp đầu tiên là D (A: Thứ, B: Buổi, C: Tiết) */
+const CC = 3;
 
 function dates(start) {
   const [y, m, d] = start.split('-').map(Number);
@@ -30,7 +37,8 @@ const cellText = v => !v ? '' : v[1] ? `${v[0]}\n${v[1]}` : v[0];
 
 function workbook(ExcelJS, data) {
   syncCfg(data);
-  const U = C.U(),DAYS = dayIdx(), PER = perIdx(data), D = DAYS.length, N = PER.length, Z = COLS(D), T5 = SPLIT - 1;  const ccD = U.chaoCoThu - 2, ccP = U.chaoCoTiet - 1, lastRow = 5 + D * N;
+  const U = C.U(), DAYS = dayIdx(), PER = perIdx(), N = PER.length, D = DAYS.length, T5 = SPLIT - 1;
+  const ccD = U.chaoCoThu - 2, ccP = U.chaoCoTiet - 1;
   const wb = new ExcelJS.Workbook();
   wb.calcProperties.fullCalcOnLoad = true;
   const thin = { style: 'thin' }, box = { top: thin, left: thin, bottom: thin, right: thin };
@@ -48,47 +56,68 @@ function workbook(ExcelJS, data) {
   const f = (formula, result) => ({ formula, result });
   const page = (ws, area, extra) => { ws.pageSetup = { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1, horizontalCentered: true, margins: { left: .3, right: .3, top: .4, bottom: .4, header: .2, footer: .2 }, printArea: area, ...extra }; };
   const name = Object.fromEntries(data.gv.map(g => [g.ma, g.ten]));
-  const lops = data.lop, n = lops.length, L = COLS(n + 1), gvs = data.gv, m = gvs.length;
+  const lops = data.lop, n = lops.length, gvs = data.gv, m = gvs.length;
   const gvcnOf = code => lops.find(l => l.gvcn === code);
-  /* một lưới cho cả sáng và chiều */
+  const colOf = i => COLS(CC + i);            // cột của lớp thứ i
+  const C0 = colOf(0), Lc = colOf(n - 1), Z = COLS(D), HL = COLS(Math.max(CC + n - 1, 10));
+  /* một lưới cho cả sáng và chiều: cell(lớp, ngày chỉ số, tiết chỉ số từ 0) */
   const cell = (lop, d, p) => data.grid[`${lop}|${d + 2}|${p + 1}`];
   const when = title(data);
 
+  /* Bố cục hàng: sáng 1..SPLIT; chiều chỉ với ngày có tiết chiều */
+  const LAY = [];
+  DAYS.forEach(d => {
+    for (let p = 0; p < SPLIT; p++) LAY.push({ d, p, buoi: 'Sáng', label: p + 1 });
+    if (CHI_D.has(d)) for (let k = 0; k < CHI_K; k++) LAY.push({ d, p: SPLIT + k, buoi: 'Chiều', label: k + 1 });
+  });
+  const rowOf = new Map(LAY.map((e, i) => [e.d + '|' + e.p, 6 + i]));
+  /* vùng dòng của từng ngày và từng buổi (để gộp ô) */
+  const span = new Map();
+  LAY.forEach((e, i) => {
+    const r = 6 + i;
+    for (const k of ['d' + e.d, e.d + '|' + e.buoi]) { const s = span.get(k); span.set(k, s ? [s[0], r] : [r, r]); }
+  });
+  const lastRow = 5 + LAY.length;
+
   /* 1. TKB toàn phân hiệu */
-  const ws = wb.addWorksheet('TKB toàn phân hiệu', { views: [{ state: 'frozen', xSplit: 2, ySplit: 5 }] });
-  ws.getColumn(1).width = 9; ws.getColumn(2).width = 6;
-  for (let i = 0; i < n; i++) ws.getColumn(3 + i).width = 15.5;
-  /* ít lớp thì tiêu đề vẫn trải đủ rộng để không đè lên nhau */
-  const HL = COLS(Math.max(n + 1, 9)), right = COLS(Math.max(6, n - 4));
-  ws.mergeCells('A1:F1'); put(ws, 'A1', U.tenTrungTam.toUpperCase(), { bold: true, align: { horizontal: 'left' } });
-  ws.mergeCells(`${right}1:${HL}1`); put(ws, `${right}1`, 'Từ ' + when.charAt(0).toLowerCase() + when.slice(1), { italic: true, align: { horizontal: 'right' } });
+  const ws = wb.addWorksheet('TKB toàn phân hiệu', { views: [{ state: 'frozen', xSplit: 3, ySplit: 5 }] });
+  ws.getColumn(1).width = 9; ws.getColumn(2).width = 8; ws.getColumn(3).width = 7;
+  for (let i = 0; i < n; i++) ws.getColumn(CC + 1 + i).width = 15.5;
+  const rightCol = COLS(Math.max(CC + 1, CC + n - 6));
+  ws.mergeCells('A1:C1'); put(ws, 'A1', U.tenTrungTam.toUpperCase(), { bold: true, align: { horizontal: 'left' } });
+  ws.mergeCells(`${rightCol}1:${HL}1`); put(ws, `${rightCol}1`, 'Từ ' + when.charAt(0).toLowerCase() + when.slice(1), { italic: true, align: { horizontal: 'right' } });
   ws.mergeCells(`A2:${HL}2`); put(ws, 'A2', `THỜI KHOÁ BIỂU NĂM HỌC ${U.namHoc} - ${U.buoiHoc.toUpperCase()}`, { size: 18, bold: true, color: '1F3864' });
   ws.mergeCells(`A3:${HL}3`); put(ws, 'A3', U.dongDiaDiem, { size: 14, bold: true });
-  ws.mergeCells('A4:B4'); put(ws, 'A4', 'Phòng/GVCN', { size: 11, border: box, fill: 'D9E1F2' });
-  put(ws, 'A5', 'Thứ', { size: 11, bold: true, border: box, fill: 'D9E1F2' }); put(ws, 'B5', 'Tiết', { size: 11, bold: true, border: box, fill: 'D9E1F2' });
+  ws.mergeCells('A4:C4'); put(ws, 'A4', 'Phòng/GVCN', { size: 11, border: box, fill: 'D9E1F2' });
+  put(ws, 'A5', 'Thứ', { size: 11, bold: true, border: box, fill: 'D9E1F2' });
+  put(ws, 'B5', 'Buổi', { size: 11, bold: true, border: box, fill: 'D9E1F2' });
+  put(ws, 'C5', 'Tiết', { size: 11, bold: true, border: box, fill: 'D9E1F2' });
   lops.forEach((l, i) => {
-    const c = COLS(i + 2);
+    const c = colOf(i);
     put(ws, c + '4', f(`${PH}!C${i + 2}&" - "&${PH}!D${i + 2}`, `${l.phong} - ${l.gvcn}`), { size: 11, border: box, fill: 'D9E1F2' });
     put(ws, c + '5', l.lop, { size: 11, bold: true, border: box, fill: 'D9E1F2' });
   });
-  DAYS.forEach(d => {
-    const r0 = 6 + d * N;
-    ws.mergeCells(`A${r0}:A${r0 + N - 1}`);
-    for (let p = 0; p < N; p++) {
-      const r = r0 + p, border = { ...box, top: p === 0 ? { style: 'medium' } : thin };
-      ws.getRow(r).height = 34;
-      put(ws, 'A' + r, p === 0 ? `Thứ ${d + 2}` : ws.getCell('A' + r0).value, { size: 11, bold: true, border });
-      put(ws, 'B' + r, p + 1, { size: 11, border });
-      lops.forEach((l, i) => {
-        const v = cell(l.lop, d, p);
-        put(ws, COLS(i + 2) + r, cellText(v) || null, { size: 11, border, fill: v && v[0] === 'CHÀO CỜ' ? 'FCE4D6' : v && v[0] === 'SH' ? 'E2EFDA' : null });
-      });
-    }
+  LAY.forEach((e, i) => {
+    const r = 6 + i, day = span.get('d' + e.d), blk = span.get(e.d + '|' + e.buoi);
+    const top = i === 0 || LAY[i - 1].d !== e.d ? { style: 'medium' } : thin;
+    const border = { ...box, top };
+    /* dòng cao đủ cho ô hai dòng (môn + giáo viên), không cắt chữ */
+    ws.getRow(r).height = 36;
+    put(ws, 'A' + r, r === day[0] ? `Thứ ${e.d + 2}` : null, { size: 11, bold: true, border });
+    put(ws, 'B' + r, r === blk[0] ? e.buoi : null, { size: 11, bold: true, border });
+    put(ws, 'C' + r, e.label, { size: 11, border });
+    lops.forEach((l, k) => {
+      const v = cell(l.lop, e.d, e.p);
+      put(ws, colOf(k) + r, cellText(v) || null, { size: 11, border, fill: v && v[0] === 'CHÀO CỜ' ? 'FCE4D6' : v && v[0] === 'SH' ? 'E2EFDA' : null });
+    });
   });
+  DAYS.forEach(d => { const s = span.get('d' + d); if (s) ws.mergeCells(`A${s[0]}:A${s[1]}`); });
+  for (const [k, s] of span) if (k.includes('|') && s[0] !== s[1]) ws.mergeCells(`B${s[0]}:B${s[1]}`);
   [24, 34, 27, 26, 24].forEach((h, i) => ws.getRow(i + 1).height = h);
   page(ws, `A1:${HL}${lastRow}`);
 
-  /* 2, 3. Xem theo lớp / giáo viên */
+  /* 2, 3. Xem theo lớp / giáo viên: hàng là tiết sáng và tiết chiều của cả lưới */
+  const rowLabel = p => (p < SPLIT ? p + 1 : `Chiều ${p - SPLIT + 1}`);
   const viewSheet = (sheet, heading, widthA, height, sub, label, choice, list) => {
     const v = wb.addWorksheet(sheet);
     v.getColumn(1).width = widthA; for (let c = 2; c <= D + 1; c++) v.getColumn(c).width = 24;
@@ -99,7 +128,7 @@ function workbook(ExcelJS, data) {
     b3.protection = { locked: false };
     b3.dataValidation = { type: 'list', allowBlank: false, formulae: [list] };
     ['Tiết', ...C.DAYS.map(d => 'Thứ ' + d)].forEach((t, i) => put(v, COLS(i) + '4', t, { bold: true, size: 13, border: box, fill: 'D9E1F2' }));
-    for (let p = 0; p < N; p++) { v.getRow(5 + p).height = height; put(v, 'A' + (5 + p), p + 1, { bold: true, size: 13, border: box }); }
+    for (const p of PER) { v.getRow(5 + p).height = height; put(v, 'A' + (5 + p), rowLabel(p), { bold: true, size: 13, border: box }); }
     [36, 26, 30, 30].forEach((h, i) => v.getRow(i + 1).height = h);
     return v;
   };
@@ -108,25 +137,31 @@ function workbook(ExcelJS, data) {
   const vl = viewSheet('Xem TKB lớp', 'XEM THỜI KHOÁ BIỂU THEO LỚP', 12, 66, f(`"Lớp "&B3&" - Năm học ${U.namHoc} - ${U.buoiHoc} - ${when}"`, `Lớp ${first.lop} - Năm học ${U.namHoc} - ${U.buoiHoc} - ${when}`), 'Chọn lớp:', first.lop, `${PH}!$A$2:$A$${n + 1}`);
   put(vl, 'C3', 'Phòng học:', { bold: true }); put(vl, 'D3', f(`INDEX(${PH}!$C$2:$C$${n + 1},MATCH($B$3,${PH}!$A$2:$A$${n + 1},0))`, first.phong));
   put(vl, 'E3', 'GVCN:', { bold: true }); put(vl, 'F3', f(`INDEX(${PH}!$B$2:$B$${n + 1},MATCH($B$3,${PH}!$A$2:$A$${n + 1},0))`, name[first.gvcn] || ''));
-  for (const p of PER) DAYS.forEach(d => put(vl, COLS(d + 1) + (5 + p), f(`INDEX(${T}!$C$${6 + d * N + p}:$${L}$${6 + d * N + p},MATCH($B$3,${T}!$C$5:$${L}$5,0))&""`, cellText(cell(first.lop, d, p))), { size: 13, border: box }));
+  for (const p of PER) DAYS.forEach(d => {
+    const r = rowOf.get(d + '|' + p);
+    if (r === undefined) { put(vl, COLS(d + 1) + (5 + p), null, { size: 13, border: box }); return; }
+    put(vl, COLS(d + 1) + (5 + p), f(`INDEX(${T}!$${C0}$${r}:$${Lc}$${r},MATCH($B$3,${T}!$${C0}$5:$${Lc}$5,0))&""`, cellText(cell(first.lop, d, p))), { size: 13, border: box });
+  });
   page(vl, `A1:${Z}${4 + N}`, wide);
 
   const g0 = gvs[0].ma;
   const vg = viewSheet('Xem TKB giáo viên', 'XEM THỜI KHOÁ BIỂU THEO GIÁO VIÊN', 17, 62, f(`"Thời khoá biểu GV: "&INDEX(${DS}!$B$2:$B$${m + 1},MATCH($B$3,${DS}!$D$2:$D$${m + 1},0))&" - ${when}"`, `Thời khoá biểu GV: ${gvs[0].ten} - ${when}`), 'Chọn giáo viên:', g0, `${DS}!$D$2:$D$${m + 1}`);
   let count = 0;
   for (const p of PER) DAYS.forEach(d => {
-    const r = 6 + d * N + p, row = `${T}!$C$${r}:$${L}$${r}`, helper = COLS(D + 3 + d) + (5 + p);
+    const r = rowOf.get(d + '|' + p), cellRef = COLS(d + 1) + (5 + p);
+    if (r === undefined) { put(vg, cellRef, null, { size: 13, border: box }); return; }
+    const row = `${T}!$${C0}$${r}:$${Lc}$${r}`, helper = COLS(D + 3 + d) + (5 + p);
     const idx = lops.findIndex(l => { const v = cell(l.lop, d, p); return v && v[1] === g0; }) + 1;
     if (idx && cell(lops[idx - 1].lop, d, p)[0] !== 'SH') count++;
-    put(vg, helper, f(`SUMPRODUCT((RIGHT(${row},LEN($B$3)+1)=CHAR(10)&$B$3)*(COLUMN(${row})-2))`, idx), { color: 'FFFFFF', align: null });
+    put(vg, helper, f(`SUMPRODUCT((RIGHT(${row},LEN($B$3)+1)=CHAR(10)&$B$3)*(COLUMN(${row})-${CC}))`, idx), { color: 'FFFFFF', align: null });
     const at = `INDEX(${row},${helper})`;
-    let formula = `IF(${helper}=0,"",INDEX(${T}!$C$5:$${L}$5,${helper})&" "&LEFT(${at},FIND(CHAR(10),${at})-1))`;
+    let formula = `IF(${helper}=0,"",INDEX(${T}!$${C0}$5:$${Lc}$5,${helper})&" "&LEFT(${at},FIND(CHAR(10),${at})-1))`;
     let result = idx ? `${lops[idx - 1].lop} ${cell(lops[idx - 1].lop, d, p)[0]}` : '';
     if (d === ccD && p === ccP && data.chaoCo) {
       formula = `IF(COUNTIF(${PH}!$D$2:$D$${n + 1},$B$3)>0,"CHÀO CỜ ("&INDEX(${PH}!$A$2:$A$${n + 1},MATCH($B$3,${PH}!$D$2:$D$${n + 1},0))&")",${formula})`;
       if (gvcnOf(g0)) result = `CHÀO CỜ (${gvcnOf(g0).lop})`;
     }
-    put(vg, COLS(d + 1) + (5 + p), f(formula, result), { size: 13, border: box });
+    put(vg, cellRef, f(formula, result), { size: 13, border: box });
   });
   const tot = 5 + N, box5 = `B5:${Z}${4 + N}`;
   put(vg, 'A' + tot, 'Số tiết thực dạy:', { bold: true }); put(vg, 'B' + tot, f(`COUNTIF(${box5},"?*")-COUNTIF(${box5},"* SH")-COUNTIF(${box5},"CHÀO CỜ*")`, count), { bold: true });
@@ -158,7 +193,11 @@ function workbook(ExcelJS, data) {
     const gap = presence.map((x, d) => sessions(d, N).reduce((a, [s, e]) => a + gapOf(x.slice(s, e)), 0));
     DAYS.forEach(d => {
       const h = p => COLS(H + d * N + p) + r;
-      grid[d].forEach((v, p) => { const gr = 6 + d * N + p; put(th, h(p), f(`SUMPRODUCT((RIGHT(${T}!$C$${gr}:$${L}$${gr},LEN($C${r})+1)=CHAR(10)&$C${r})*1)`, v), { align: null }); });
+      grid[d].forEach((v, p) => {
+        const gr = rowOf.get(d + '|' + p);
+        if (gr === undefined) { put(th, h(p), v, { align: null }); return; }
+        put(th, h(p), f(`SUMPRODUCT((RIGHT(${T}!$${C0}$${gr}:$${Lc}$${gr},LEN($C${r})+1)=CHAR(10)&$C${r})*1)`, v), { align: null });
+      });
       const has = p => d === ccD && p === ccP && data.chaoCo ? `(${h(p)}+($D${r}<>""))>0` : `${h(p)}>0`;
       /* tiết cuối và tiết đầu có mặt */
       const pres = COLS(PRES + d) + r, gc = COLS(GAP + d) + r;
@@ -174,8 +213,10 @@ function workbook(ExcelJS, data) {
       put(th, gc, f(parts.join('+'), gap[d]), { align: null });
     });
     const sum = a => a.reduce((x, y) => x + y, 0), n5 = sum(grid.map(x => x[T5])), du = duty(g, own.length > 0), total = sum(taught);
+    /* dòng đầu và cuối của ngày d trên sheet TKB (để đếm SH trong cả ngày) */
+    const dayRows = d => span.get('d' + d);
     const vals = [k + 1, g.ten, g.ma, own.map(l => l.lop).join(', '),
-      ...DAYS.map(d => f(`SUM(${COLS(H + d * N)}${r}:${COLS(H + N - 1 + d * N)}${r})-COUNTIF(${T}!$C$${6 + d * N}:$${L}$${5 + N + d * N},"SH"&CHAR(10)&$C${r})`, taught[d])),
+      ...DAYS.map(d => f(`SUM(${COLS(H + d * N)}${r}:${COLS(H + N - 1 + d * N)}${r})-COUNTIF(${T}!$${C0}$${dayRows(d)[0]}:$${Lc}$${dayRows(d)[1]},"SH"&CHAR(10)&$C${r})`, taught[d])),
       f(`SUM(E${r}:${dEnd}${r})`, total), du.khac, du.cn, f(`${cK}${r}+${cL}${r}`, du.tong), f(`${cJ}${r}+${cM}${r}`, total + du.tong),
       f(`COUNTIF(E${r}:${dEnd}${r},">0")`, taught.filter(x => x).length), f(`SUM(${COLS(GAP)}${r}:${COLS(GAP + D - 1)}${r})`, sum(gap)),
       f(`COUNTIF(${COLS(PRES)}${r}:${COLS(PRES + D - 1)}${r},1)`, num.filter(x => x === 1).length), f(DAYS.map(d => COLS(H + d * N + T5) + r).join('+'), n5),
@@ -216,9 +257,9 @@ function viewerEntry(data) {
   syncCfg(data);
   const u = usedDays(data), ds = dates(data.start), RAW = [];
   let per = 0;
-  dayIdx().forEach(d => perIdx(data).forEach(p => {
+  dayIdx().forEach(d => perIdx().forEach(p => {
     const row = data.lop.map(l => { const v = data.grid[`${l.lop}|${d + 2}|${p + 1}`]; if (v) per = Math.max(per, p + 1); return !v ? '' : v[1] ? v.join('-') : v[0]; });
-    /* tiết sau buổi sáng chỉ ghi khi có tiết (thứ 5 tiết 6–8) */
+    /* tiết chiều chỉ ghi khi ngày đó có tiết chiều */
     if (p >= SPLIT && !row.some(Boolean)) return;
     RAW.push(`${d + 2}.${p + 1}:${row.join('|')}`);
   }));

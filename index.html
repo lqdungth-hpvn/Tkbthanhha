@@ -101,10 +101,10 @@ td.cd::after{content:"";position:absolute;inset:2px;border:1.5px solid #2563eb;b
  .all{--col:74px}th,td{padding:4px 2px}
 }
 </style><style>html:not(.qt) #cap{display:none!important}</style>
-<script>if(new URLSearchParams(location.search).has('quantri'))document.documentElement.classList.add('qt')</script>
+<script>if(new URLSearchParams(location.search).has('quantri'))location.replace('xep/')</script>
 </head><body>
 <div class="app">
- <header><h1><span class="org">TRUNG TÂM GDNN-GDTX NAM SÁCH</span><span class="long">Thời khóa biểu</span> <span class="short">TKB</span> Phân hiệu Thanh Hà<small id="sub">Tuần 14–16 · 07/12–25/12/2026 · Học sáng</small></h1><span class="tool"><select id="tuan" aria-label="Chọn tuần"></select><button id="cap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>Cập nhật TKB</button><button id="xuatTuan" title="Xuất đủ TKB tuần đang xem ra Excel (thứ 5 có tiết 6–8 nếu có)">Excel TKB tuần</button><button id="xuat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 9l6 7M15 9l-6 7"/></svg>Xuất file Excel</button></span><input type="file" id="fx" accept=".xlsx" hidden></header>
+ <header><h1><span class="org">TRUNG TÂM GDNN-GDTX NAM SÁCH</span><span class="long">Thời khóa biểu</span> <span class="short">TKB</span> Phân hiệu Thanh Hà<small id="sub">Tuần 14–16 · 07/12–25/12/2026 · Học sáng</small></h1><span class="tool"><select id="tuan" aria-label="Chọn tuần"></select><button id="cap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>Cập nhật TKB</button><button id="xuatTuan" title="Xuất đủ TKB tuần đang xem ra Excel (thứ 5 có tiết 6–8 nếu có)">Excel TKB tuần</button></span><input type="file" id="fx" accept=".xlsx" hidden></header>
  <nav><button data-t="toan-truong">Toàn trường</button><button data-t="lop">Chọn lớp</button><button data-t="giao-vien">Chọn giáo viên</button></nav>
  <p id="msg" role="status"></p>
  <div class="tool" data-c="toan-truong"><label for="hl">Tô sáng:</label><select id="hl"></select></div>
@@ -119,8 +119,9 @@ let D={"CLASSES": ["12A8", "12A9", "12A10", "12A11", "12A12", "11A6", "11A7", "1
 const SUB=["Toán", "Văn", "Anh", "Lý", "Lí", "Hóa", "Hoá", "Sinh", "Sử", "Địa", "Tin", "CN", "HNTN", "SH", "CHÀO"];
 const COLOR={Toán:0,Văn:1,Anh:2,Lý:3,Lí:3,Hóa:4,Hoá:4,Sinh:5,Sử:6,Địa:7,Tin:8,CN:9,HNTN:10,SH:11,'CHÀO':12};
 const $=id=>document.getElementById(id);
-/* thứ 5 có thêm buổi chiều (tiết 6–8) khi dữ liệu có */
-const pers=dn=>dn===5&&(D.PER||5)>5?[1,2,3,4,5,6,7,8]:[1,2,3,4,5];
+/* NS: số tiết sáng. Buổi chiều của một thứ chỉ hiện các tiết chiều có phân công ở thứ đó (đánh số Chiều 1, 2…) */
+const NS=5,lbl=p=>p<=NS?p:'Chiều '+(p-NS);
+const pers=dn=>{const ps=[1,2,3,4,5];for(let p=NS+1;p<=Math.max(NS,D.PER||NS);p++)if(D.RAW.some(l=>{const[k,v]=l.split(':');return k===dn+'.'+p&&v.split('|').some(Boolean)}))ps.push(p);return ps};
 let G={};const buildG=()=>{G={};for(let d=2;d<=6;d++)for(const p of pers(d))G[d+'.'+p]=Array(16).fill('');D.RAW.forEach(l=>{const[k,v]=l.split(':');G[k]=v.split('|')})};buildG();
 const parse=v=>{if(!v)return null;const i=v.indexOf('-');return i<0?{s:v,g:''}:{s:v.slice(0,i),g:v.slice(i+1)}};
 const name=c=>(D.TEACHERS.find(t=>t[0]===c)||[c,c])[1];
@@ -146,13 +147,13 @@ function render(){
   D.CLASSES.forEach(c=>{const th=el('th',head,c);el('small',th,D.ROOM[c][0]+' • '+D.ROOM[c][1])});
   D5.forEach((day,d)=>{const P=pers(d+2);P.forEach((p,i)=>{const tr=el('tr',body,null,i===0?'first':'');
    if(i===0){const th=el('th',tr,null,'day');th.rowSpan=P.length;el('span',th,day)}
-   el('th',tr,p,'per');
+   el('th',tr,lbl(p),'per');
    G[(d+2)+'.'+p].forEach(v=>{const x=parse(v),td=cell(tr,x&&x.s,x&&x.g);if(state.hl&&!(x&&x.g===state.hl))td.classList.add('dim')})})});
  }else{
   el('th',head,'Tiết');D5.forEach((day,d)=>{const th=el('th',head,day.replace('Thứ ','T'));el('small',th,D.DATES[d])});
   const ci=D.CLASSES.indexOf(state.lop);
-  const maxP=(D.PER||5)>5?8:5;
-  for(let p=1;p<=maxP;p++){const tr=el('tr',body);el('th',tr,p,'per');
+  const maxP=Math.max(NS,...[2,3,4,5,6].map(dn=>{const ps=pers(dn);return ps[ps.length-1]}));
+  for(let p=1;p<=maxP;p++){const tr=el('tr',body);el('th',tr,lbl(p),'per');
    for(let d=0;d<5;d++){
     if(!pers(d+2).includes(p)){el('td',tr);continue}
     if(state.tab==='lop'){const x=parse(G[(d+2)+'.'+p][ci]);cell(tr,x&&x.s,x&&x.g)}
@@ -257,7 +258,8 @@ function restyle(parts){
    cf.parentNode.insertBefore(d.importNode(add,true),cf)}
   part[1]=S(d)});
  get('xl/styles.xml')[1]=S(st);return parts}
-$('xuat').onclick=()=>{
+/* nút xuất cũ đã bỏ; chỉ còn "Excel TKB tuần" */
+if($('xuat'))$('xuat').onclick=()=>{
  const m=D.TITLE.match(/(\d+).*?(\d{2})\/(\d{2})\/(\d{4})/),filename=m?'TKB_T.Ha_Tuan'+m[1]+'_'+m[4].slice(2)+m[3]+m[2]+'.xlsx':'TKB_T.Ha.xlsx';
  try{
   const data=zip(restyle(PARTS.map(([n,t0])=>{const t=t0.split('Từ tuần 14 đến hết tuần 16 (07/12/2026 - 25/12/2026)').join(D.TITLE.replace(/&/g,'&amp;'));return [n,n==='xl/workbook.xml'?(t.includes('<calcPr')?t.replace('<calcPr','<calcPr fullCalcOnLoad="1"'):t.replace('</workbook>','<calcPr fullCalcOnLoad="1"/></workbook>')):n==='xl/worksheets/sheet1.xml'?fill(t,allVals()):n==='xl/worksheets/sheet2.xml'?fill(t,classVals()):n==='xl/worksheets/sheet3.xml'?fill(t,teacherVals()):t]})));
@@ -369,8 +371,11 @@ $('xuatTuan').onclick=async()=>{
     $('msg').textContent='Đã xuất '+name+'.';
   }catch(e){$('msg').textContent='Không xuất được Excel: '+e.message}
 };
+/* Xem thử: trang quản trị đặt bản nháp vào sessionStorage rồi mở ?xemthu; không đụng tới tkb-data.json */
+const PREVIEW=new URLSearchParams(location.search).has('xemthu')?sessionStorage.getItem('tkb-xem-thu'):null;
 setLib(LIB);
-fetch('tkb-data.json',{cache:'no-store'}).then(r=>r.ok?r.json():Promise.reject()).then(j=>setLib(Array.isArray(j.list)?j.list:[j])).catch(()=>{});
+if(PREVIEW){setLib([JSON.parse(PREVIEW)]);$('msg').textContent='XEM THỬ: bản này CHƯA đẩy lên hệ thống.'}
+else fetch('tkb-data.json',{cache:'no-store'}).then(r=>r.ok?r.json():Promise.reject()).then(j=>setLib(Array.isArray(j.list)?j.list:[j])).catch(()=>{});
 </script>
 
 </body></html>

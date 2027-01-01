@@ -174,7 +174,7 @@ function results(wk) {
       soft.length ? h('details', { open: true }, h('summary', null, `${soft.length} điểm ưu tiên chưa đạt`), h('ul', null, soft.map(r => h('li', null, r.text)))) : h('div', { class: 'ok' }, '✓ Đạt mọi ưu tiên.'),
       res.unknown && res.unknown.length ? h('div', { class: 'warn' }, 'Quy tắc bộ xếp chưa hiểu (không áp dụng): ' + res.unknown.join('; ')) : null,
       h('div', { class: 'bar' }, hard.length ? btn('Sửa ràng buộc', () => ui.goto('rules')) : null,
-        btn('Đẩy lên Xem TKB', () => publish(res, wk), 'pri'), btn('Xuất Excel', () => excel(res, wk)), btn('Xuất tkb-data.json (chỉ tuần này)', () => json(res, wk)), btn('Gộp vào tkb-data.json đang có', () => mergeJson(res, wk)))),
+        btn('Xem thử trên web', () => preview(res, wk)), btn('Đẩy lên Xem TKB', () => publish(res, wk), 'pri'), btn('Xuất Excel', () => excel(res, wk)), btn('Xuất tkb-data.json (chỉ tuần này)', () => json(res, wk)), btn('Gộp vào tkb-data.json đang có', () => mergeJson(res, wk)))),
     h('section', null,
       h('div', { class: 'bar' }, bySelect(),
         view.by !== 'all' ? select(view.who, who, view.by === 'lop' ? 'Chọn lớp' : 'Chọn giáo viên', v => { view.who = v; ui.render(); }) : null),
@@ -182,19 +182,42 @@ function results(wk) {
     chiSection(res)
   ];
 }
-/* sửa tay môn của các tiết chiều đã xếp; giáo viên theo môn (C.CHIEU.mon). Không thêm/bớt tiết. */
+/* Xem thử: đặt bản nháp vào sessionStorage rồi mở trang xem ở chế độ ?xemthu (không ghi lên hệ thống) */
+function preview(res, wk) {
+  if (!wk.start) { alert('Nhập ngày Thứ 2 của tuần trước khi xem thử.'); return; }
+  const entry = window.Export.viewerEntry(exportData(res, wk));
+  sessionStorage.setItem('tkb-xem-thu', JSON.stringify(entry));
+  window.open('../index.html?xemthu=1', '_blank');
+}
+/* lệnh xếp tay: thêm một tiết chiều (lớp, thứ, tiết chiều, môn). Giáo viên theo môn; không trùng giáo viên cùng tiết */
+function chiAdd(res, mons) {
+  const { h } = ui, NM = C.PERIODS.length, lops = res.lop.map(l => l.lop);
+  const selL = h('select', { 'aria-label': 'Lớp' }, lops.map(l => h('option', { value: l }, l)));
+  const selD = h('select', { 'aria-label': 'Thứ' }, C.DAYS.map(d => h('option', { value: d }, 'Thứ ' + d)));
+  const selT = h('select', { 'aria-label': 'Tiết chiều' }, [1, 2, 3, 4].map(k => h('option', { value: k }, 'Chiều ' + k)));
+  const selM = h('select', { 'aria-label': 'Môn' }, mons.map(m => h('option', { value: m }, m)));
+  const go = () => {
+    const l = selL.value, d = +selD.value, t = NM + +selT.value, m = selM.value, gv = C.CHIEU.mon[m], key = `${l}|${d}|${t}`;
+    if (res.grid[key]) return alert(`${l} đã có tiết thứ ${d} chiều ${t - NM}.`);
+    const clash = lops.find(x => { const v = res.grid[`${x}|${d}|${t}`]; return v && v[1] === gv; });
+    if (clash) return alert(`Giáo viên ${gv} đã dạy ${clash} thứ ${d} chiều ${t - NM}.`);
+    res.grid[key] = [m, gv]; res.edited = true; ui.save(); ui.render();
+  };
+  return h('div', { class: 'bar' }, h('span', null, 'Thêm tiết chiều tay: '), selL, selD, selT, selM, h('button', { onclick: go }, 'Thêm tiết'));
+}
+/* sửa tay môn của các tiết chiều đã xếp; giáo viên theo môn (C.CHIEU.mon). Thêm hoặc xoá từng tiết. */
 function chiSection(res) {
   const { h } = ui, keys = Object.keys(res.grid).filter(k => +k.split('|')[2] > C.PERIODS.length).sort();
-  if (!keys.length) return null;
   const mons = Object.keys(C.CHIEU.mon);
-  return h('section', null, h('h2', null, 'Sửa tay buổi chiều'),
+  return h('section', null, h('h2', null, 'Sửa tay buổi chiều'), chiAdd(res, mons),
     h('p', { class: 'muted' }, 'Đổi môn tiết chiều; giáo viên theo môn. Sau khi sửa, điểm kiểm tra có thể không còn đúng: nên xếp lại hoặc kiểm tra lại.'),
     h('div', { class: 'scroll' }, h('table', null, h('tbody', null, keys.map(k => {
       const [l, d, p] = k.split('|'), cur = res.grid[k];
       const sel = h('select', { 'aria-label': `Môn ${l} thứ ${d} tiết ${p}`, onchange: e => { const m = e.target.value; res.grid[k] = [m, C.CHIEU.mon[m]]; res.edited = true; ui.save(); ui.render(); } },
         (mons.includes(cur[0]) ? mons : [cur[0], ...mons]).map(m => h('option', { value: m }, m)));
       sel.value = cur[0];
-      return h('tr', null, h('td', null, l), h('td', null, 'Thứ ' + d), h('td', null, 'Tiết ' + p), h('td', null, sel), h('td', { class: 'muted' }, cur[1] || ''));
+      const del = h('button', { onclick: () => { delete res.grid[k]; res.edited = true; ui.save(); ui.render(); } }, 'Xoá');
+      return h('tr', null, h('td', null, l), h('td', null, 'Thứ ' + d), h('td', null, 'Chiều ' + (+p - C.PERIODS.length)), h('td', null, sel), h('td', { class: 'muted' }, cur[1] || ''), h('td', null, del));
     })))));
 }
 
@@ -212,7 +235,7 @@ function screen() {
   const time = h('select', { onchange: e => set('seconds', +e.target.value), 'aria-label': 'Thời gian xếp' }, [[30, 'Nhanh (30 giây)'], [120, 'Thường (2 phút)'], [300, 'Kỹ (5 phút)']].map(([v, t]) => h('option', { value: v }, t)));
   time.value = String(wk.seconds);
   head.append(...[
-    h('div', { class: 'bar' }, h('label', null, 'Ngày Thứ 2 ', h('input', { type: 'date', value: wk.start, onchange: e => set('start', e.target.value) })), check('Có chào cờ', 'chaoCo'), check('Có sinh hoạt (SH)', 'sh'), check('Có buổi chiều thứ 5 (tiết 6–8)', 'chieu')),
+    h('div', { class: 'bar' }, h('label', null, 'Ngày Thứ 2 ', h('input', { type: 'date', value: wk.start, onchange: e => set('start', e.target.value) })), check('Có chào cờ', 'chaoCo'), check('Có sinh hoạt (SH)', 'sh'), check('Có buổi chiều (theo danh sách ở Đơn vị)', 'chieu')),
     h('details', null, h('summary', null, 'Số tiết từng buổi của tuần này (0 là nghỉ)'),
       h('div', { class: 'bar' }, btn('Lấy lại khung mặc định', () => set('khung', JSON.parse(JSON.stringify(s.khung))))),
       h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, h('th', null, 'Lớp'), C.DAYS.map(d => h('th', null, 'Thứ ' + d)))),
