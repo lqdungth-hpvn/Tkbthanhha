@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Xếp TKB (Admin)</title>
+<link rel="stylesheet" href="style.css">
+<style>
+#gate{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:100}
+#gate form{background:#fff;color:#111;padding:20px;border-radius:10px;min-width:280px;display:grid;gap:10px;font-family:inherit}
+#gate input{padding:8px;font-size:16px}
+#gate .err{color:#b00020;font-size:14px;min-height:1em}
+</style>
+</head>
+<body>
+<div id="gate" hidden>
+  <form id="gateForm" autocomplete="off">
+    <h2 style="margin:0">Đăng nhập admin</h2>
+    <label>Mật khẩu <input id="gatePw" type="password" required></label>
+    <button type="submit">Vào</button>
+    <div class="err" id="gateErr"></div>
+  </form>
+</div>
+<header>
+  <h1>Xếp TKB</h1>
+  <nav id="tabs"></nav>
+</header>
+<main id="main"></main>
+<input type="file" id="file" accept=".xlsx" hidden>
+<input type="file" id="restore" accept=".json" hidden>
+<script src="vendor/xlsx.bundle.js"></script>
+<script src="core.js"></script>
+<script src="vendor/exceljs.min.js"></script>
+<script src="solver.js"></script>
+<script src="export.js"></script>
+<script src="sub.js"></script>
+<script src="stats.js"></script>
+<script src="stats-export.js"></script>
+<script src="mau.js"></script>
+<script src="chieu.js"></script>
+<script src="solve-ui.js"></script>
+<script src="archive-ui.js"></script>
+<script src="sub-ui.js"></script>
+<script src="app.js"></script>
+<script>
+/* Cổng đăng nhập admin. Token lưu trong sessionStorage, máy chủ kiểm tra lại khi đẩy TKB lên. */
+(function () {
+  const KEY = 'tkb-admin-token';
+  const gate = document.getElementById('gate');
+  const validLocal = () => { try { const t = sessionStorage.getItem(KEY); return !!t && +t.split('.')[0] * 1000 > Date.now(); } catch (e) { return false; } };
+  if (!validLocal()) gate.hidden = false;
+  document.getElementById('gateForm').onsubmit = async e => {
+    e.preventDefault();
+    const err = document.getElementById('gateErr'); err.textContent = '';
+    try {
+      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: document.getElementById('gatePw').value }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.token) throw new Error(j.error || 'Sai mật khẩu');
+      sessionStorage.setItem(KEY, j.token); gate.hidden = true;
+    } catch (x) { err.textContent = x.message === 'Failed to fetch' ? 'Không kết nối được máy chủ' : x.message; }
+  };
+  window.adminToken = () => { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
+  window.adminLogout = () => { try { sessionStorage.removeItem(KEY); } catch (e) {} location.reload(); };
+})();
+</script>
+</body>
+</html>

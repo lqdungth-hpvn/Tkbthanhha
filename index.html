@@ -119,7 +119,9 @@ let D={"CLASSES": ["12A8", "12A9", "12A10", "12A11", "12A12", "11A6", "11A7", "1
 const SUB=["Toán", "Văn", "Anh", "Lý", "Lí", "Hóa", "Hoá", "Sinh", "Sử", "Địa", "Tin", "CN", "HNTN", "SH", "CHÀO"];
 const COLOR={Toán:0,Văn:1,Anh:2,Lý:3,Lí:3,Hóa:4,Hoá:4,Sinh:5,Sử:6,Địa:7,Tin:8,CN:9,HNTN:10,SH:11,'CHÀO':12};
 const $=id=>document.getElementById(id);
-let G={};const buildG=()=>{G={};for(let d=2;d<=6;d++)for(let p=1;p<=5;p++)G[d+'.'+p]=Array(16).fill('');D.RAW.forEach(l=>{const[k,v]=l.split(':');G[k]=v.split('|')})};buildG();
+/* thứ 5 có thêm buổi chiều (tiết 6–8) khi dữ liệu có */
+const pers=dn=>dn===5&&(D.PER||5)>5?[1,2,3,4,5,6,7,8]:[1,2,3,4,5];
+let G={};const buildG=()=>{G={};for(let d=2;d<=6;d++)for(const p of pers(d))G[d+'.'+p]=Array(16).fill('');D.RAW.forEach(l=>{const[k,v]=l.split(':');G[k]=v.split('|')})};buildG();
 const parse=v=>{if(!v)return null;const i=v.indexOf('-');return i<0?{s:v,g:''}:{s:v.slice(0,i),g:v.slice(i+1)}};
 const name=c=>(D.TEACHERS.find(t=>t[0]===c)||[c,c])[1];
 const homeOf=g=>D.CLASSES.find(c=>D.ROOM[c][1]===g);
@@ -142,15 +144,17 @@ function render(){
  if(all){
   el('th',head,'Thứ',  'day');el('th',head,'Tiết','per');
   D.CLASSES.forEach(c=>{const th=el('th',head,c);el('small',th,D.ROOM[c][0]+' • '+D.ROOM[c][1])});
-  D5.forEach((day,d)=>{for(let p=1;p<=5;p++){const tr=el('tr',body,null,p===1?'first':'');
-   if(p===1){const th=el('th',tr,null,'day');th.rowSpan=5;el('span',th,day)}
+  D5.forEach((day,d)=>{const P=pers(d+2);P.forEach((p,i)=>{const tr=el('tr',body,null,i===0?'first':'');
+   if(i===0){const th=el('th',tr,null,'day');th.rowSpan=P.length;el('span',th,day)}
    el('th',tr,p,'per');
-   G[(d+2)+'.'+p].forEach(v=>{const x=parse(v),td=cell(tr,x&&x.s,x&&x.g);if(state.hl&&!(x&&x.g===state.hl))td.classList.add('dim')})}});
+   G[(d+2)+'.'+p].forEach(v=>{const x=parse(v),td=cell(tr,x&&x.s,x&&x.g);if(state.hl&&!(x&&x.g===state.hl))td.classList.add('dim')})})});
  }else{
   el('th',head,'Tiết');D5.forEach((day,d)=>{const th=el('th',head,day.replace('Thứ ','T'));el('small',th,D.DATES[d])});
   const ci=D.CLASSES.indexOf(state.lop);
-  for(let p=1;p<=5;p++){const tr=el('tr',body);el('th',tr,p,'per');
+  const maxP=(D.PER||5)>5?8:5;
+  for(let p=1;p<=maxP;p++){const tr=el('tr',body);el('th',tr,p,'per');
    for(let d=0;d<5;d++){
+    if(!pers(d+2).includes(p)){el('td',tr);continue}
     if(state.tab==='lop'){const x=parse(G[(d+2)+'.'+p][ci]);cell(tr,x&&x.s,x&&x.g)}
     else{const s=teacherSlot(state.gv,d,p);const td=el('td',tr);if(s){el('b',td,s.c);el('small',td,s.s);paint(td,s.s)}}}}
  }
