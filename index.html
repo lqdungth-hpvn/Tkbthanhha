@@ -120,7 +120,7 @@ const SUB=["Toán", "Văn", "Anh", "Lý", "Lí", "Hóa", "Hoá", "Sinh", "Sử",
 const COLOR={Toán:0,Văn:1,Anh:2,Lý:3,Lí:3,Hóa:4,Hoá:4,Sinh:5,Sử:6,Địa:7,Tin:8,CN:9,HNTN:10,SH:11,'CHÀO':12};
 const $=id=>document.getElementById(id);
 /* NS: số tiết sáng. Buổi chiều của một thứ chỉ hiện các tiết chiều có phân công ở thứ đó (đánh số Chiều 1, 2…) */
-const NS=5,lbl=p=>p<=NS?p:'Chiều '+(p-NS);
+const NS=5,lbl=p=>p<=NS?p:(p-NS)+'c';
 const pers=dn=>{const ps=[1,2,3,4,5];for(let p=NS+1;p<=Math.max(NS,D.PER||NS);p++)if(D.RAW.some(l=>{const[k,v]=l.split(':');return k===dn+'.'+p&&v.split('|').some(Boolean)}))ps.push(p);return ps};
 let G={};const buildG=()=>{G={};for(let d=2;d<=6;d++)for(const p of pers(d))G[d+'.'+p]=Array(16).fill('');D.RAW.forEach(l=>{const[k,v]=l.split(':');G[k]=v.split('|')})};buildG();
 const parse=v=>{if(!v)return null;const i=v.indexOf('-');return i<0?{s:v,g:''}:{s:v.slice(0,i),g:v.slice(i+1)}};
@@ -379,18 +379,3 @@ else fetch('tkb-data.json',{cache:'no-store'}).then(r=>r.ok?r.json():Promise.rej
 </script>
 
 </body></html>
-<script>
-(function(){
-  var re=/Tuần 19|Tuần 18(?! \(Tuần đệm\))(?=[^0-9]*11\/01)/g, moi='Tuần 18 (Tuần đệm)';
-  function sua(){
-    var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT), n;
-    while((n=w.nextNode())){
-      if(n.parentNode.tagName==='SCRIPT') continue;
-      var t=n.nodeValue.replace(re,moi); if(t!==n.nodeValue) n.nodeValue=t;
-    }
-    var d=document.title.replace(re,moi); if(d!==document.title) document.title=d;
-  }
-  new MutationObserver(sua).observe(document.body,{childList:true,subtree:true,characterData:true});
-  sua();
-})();
-</script>

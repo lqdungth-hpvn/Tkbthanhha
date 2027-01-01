@@ -19,7 +19,8 @@ function weekExcel(raw) {
 }
 async function rangeExcel(agg) {
   try {
-    const kho = Object.fromEntries(Object.entries(ui.state().kho).map(([w, s]) => [w, S.adjusted(s, window.Sub.usable(ui.state()))]));
+    const st = ui.state(), kho = {};
+    for (const [w, s] of Object.entries(st.kho)) { const hz = S.holidayAdj(S.adjusted(s, window.Sub.usable(st)), st.nghiLe || []); if (!hz.full) kho[w] = hz.snap; }
     const wb = window.StatsExport.statsWorkbook(ExcelJS, kho, agg);
     ui.download(`TKB_${C.fileTag()}_ThongKe_T${agg.weeks[0]}-T${agg.weeks[agg.weeks.length - 1]}_${ui.stamp()}.xlsx`, new Blob([await wb.xlsx.writeBuffer()]));
   } catch (e) { alert('Không xuất được Excel: ' + e.message); }
@@ -30,6 +31,73 @@ function unlock(w) {
   if (shown === w) shown = null;
   ui.save(); ui.render();
 }
+/* Nhập các tuần đã đẩy lên (tkb-data.json) vào kho của trình duyệt này.
+   Mỗi tuần lập bản chụp như lúc chốt; kế hoạch lấy theo PCCM hiện tại. Tuần trùng số thì ghi thêm 0.5 (vd: tuần 18 đệm). */
+async function importTkb() {
+  try {
+    const r = await fetch('../tkb-data.json', { cache: 'no-store' });
+    if (!r.ok) throw new Error('không đọc được tkb-data.json (mã ' + r.status + ')');
+    const j = await r.json(), st = ui.state();
+    st.kho = st.kho || {};
+    let n = 0, skip = 0;
+    for (const e of (Array.isArray(j.list) ? j.list : [j])) {
+      if (!e.START || !e.W0) continue;
+      const end = e.END || e.START, weeks = [];
+      for (let k = 0; S.addDays(e.START, 7 * k) <= end; k++) weeks.push({ k, mon: S.addDays(e.START, 7 * k) });
+      for (const { k, mon } of weeks) {
+        let key = +e.W0 + k;
+        if (st.kho[key]) key += 0.5;
+        if (st.kho[key]) { skip++; continue; }
+        const grid = {};
+        for (const line of e.RAW) {
+          const i = line.indexOf(':'), [d, p] = line.slice(0, i).split('.');
+          line.slice(i + 1).split('|').forEach((c, x) => {
+            if (!c) return;
+            const kk = e.CLASSES[x] + '|' + d + '|' + p;
+            if (c === 'CHÀO CỜ') { grid[kk] = ['CHÀO CỜ', '']; return; }
+            const q = c.lastIndexOf('-');
+            grid[kk] = q < 0 ? [c, ''] : [c.slice(0, q), c.slice(q + 1)];
+          });
+        }
+        const res = {
+          grid, start: mon, chaoCo: Object.values(grid).some(v => v[0] === 'CHÀO CỜ'), report: [],
+          lop: e.CLASSES.map(l => ({ lop: l, gvcn: e.ROOM[l][1], phong: e.ROOM[l][0] })),
+          gv: e.TEACHERS.map(t => ({ ma: t[0], ten: t[1], loai: t[2] || 'Cơ hữu' })),
+        };
+        st.kho[key] = S.snapshot(st, key, res, Date.now());
+        n++;
+      }
+    }
+    ui.save(); ui.render();
+    alert(`Đã nhập ${n} tuần vào kho. Bỏ qua ${skip} tuần đã có sẵn.`);
+  } catch (e) { alert('Không nhập được: ' + e.message); }
+}
+function importSection() {
+  const { h, btn } = ui;
+  return h('section', null, h('h2', null, 'Nhập TKB đã đẩy lên'),
+    h('div', { class: 'muted' }, 'Kho chỉ có các tuần đã chốt trong trình duyệt này. Bấm để đưa các tuần đã đẩy lên (tkb-data.json) vào kho để thống kê.'),
+    h('div', { class: 'bar' }, btn('Nhập TKB từ tkb-data.json', importTkb, 'pri')));
+}
+/* Ngày nghỉ lễ: từ ngày – đến ngày, tên. Thống kê trừ các tiết của những ngày này. */
+function nghiSection() {
+  const { h, btn } = ui, list = ui.state().nghiLe || [];
+  const tu = h('input', { type: 'date', 'aria-label': 'Từ ngày' }), den = h('input', { type: 'date', 'aria-label': 'Đến ngày' });
+  const ten = h('input', { type: 'text', 'aria-label': 'Tên ngày nghỉ', placeholder: 'VD: Tết Dương lịch' });
+  const add = () => {
+    if (!tu.value || !den.value) return alert('Nhập từ ngày và đến ngày.');
+    if (den.value < tu.value) return alert('Đến ngày phải sau hoặc bằng từ ngày.');
+    const st = ui.state();
+    st.nghiLe = [...(st.nghiLe || []), { tu: tu.value, den: den.value, ten: ten.value.trim() }];
+    ui.save(); ui.render();
+  };
+  const del = i => { const st = ui.state(); st.nghiLe = st.nghiLe.filter((_, j) => j !== i); ui.save(); ui.render(); };
+  return h('section', null, h('h2', null, 'Ngày nghỉ lễ'),
+    h('div', { class: 'muted' }, 'Các tiết xếp vào ngày nghỉ không tính là thực dạy; kế hoạch lớp–môn và định mức GV giảm tương ứng. Tuần nghỉ cả tuần không được tính.'),
+    h('div', { class: 'bar' }, tu, den, ten, btn('Thêm ngày nghỉ', add, 'pri')),
+    list.length ? table(['Từ', 'Đến', 'Tên', ''], list.map((n, i) => [day(n.tu), day(n.den), n.ten || '', btn('Xoá', () => del(i), 'del')]))
+      : h('div', { class: 'muted' }, 'Chưa có ngày nghỉ nào.'));
+}
+
 function table(head, rows, cls) {
   const { h } = ui;
   return h('div', { class: 'scroll' }, h('table', { class: cls || 'stat' },
@@ -40,8 +108,8 @@ function table(head, rows, cls) {
 function screen() {
   const { h, btn, select } = ui, kho = ui.state().kho || {};
   const all = S.weeksIn(kho, '', '');
-  if (!all.length) return [h('section', null, 'Kho chưa có tuần nào. Vào tab "Xếp TKB", xếp xong bấm "Đẩy lên Xem TKB" để đưa vào kho. Bản xếp thử chưa đẩy thì không được tính.')];
-  const agg = S.aggregate(kho, from, to, window.Sub.usable(ui.state()));
+  if (!all.length) return [h('section', null, 'Kho chưa có tuần nào. Bấm nút nhập bên dưới để đưa các tuần đã đẩy lên vào kho, hoặc vào tab "Xếp TKB", xếp xong bấm "Đẩy lên Xem TKB".'), importSection(), nghiSection()];
+  const agg = S.aggregate(kho, from, to, window.Sub.usable(ui.state()), ui.state().nghiLe || []);
   const range = (label, value, set) => h('label', null, label + ' ', select(value, all.map(String), label === 'Từ tuần' ? 'đầu' : 'cuối', v => { set(v); ui.render(); }));
   const out = [
     h('section', null, h('h2', null, 'Các tuần đã chốt'),
@@ -50,7 +118,9 @@ function screen() {
         return [String(w), day(s.start), String(s.hard.length),
           h('div', { class: 'bar tight' }, btn(shown === w ? 'Ẩn' : 'Xem', () => { shown = shown === w ? null : w; view = { by: 'all', who: '' }; ui.render(); }), btn('Excel', () => weekExcel(s)), btn('Bỏ chốt', () => unlock(w), 'del'))];
       })),
-      h('div', { class: 'muted' }, 'Kho nằm trong trình duyệt này. Sau khi đẩy lên nên sao lưu ở tab Dữ liệu.'))
+      h('div', { class: 'muted' }, 'Kho nằm trong trình duyệt này. Sau khi đẩy lên nên sao lưu ở tab Dữ liệu.'),
+      h('div', { class: 'bar' }, btn('Nhập TKB từ tkb-data.json', importTkb))),
+    nghiSection()
   ];
   const bad = window.Sub.approved(ui.state().dc).filter(a => window.Sub.mismatch(ui.state(), a));
   if (bad.length) out.push(h('section', { class: 'err' }, `${bad.length} dòng dạy thay, đổi giờ đã duyệt không còn khớp TKB (tuần đã xếp lại) nên chưa được tính. Vào tab Dạy thay kiểm tra các phiếu.`));

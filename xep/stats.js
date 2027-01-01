@@ -6,6 +6,30 @@ const Sub = typeof module !== 'undefined' ? require('./sub.js') : root.Sub;
 /* TKB đã chốt cộng các dạy thay, đổi giờ đã duyệt */
 const adjusted = (s, dc) => ({ ...s, grid: Sub.apply(s.grid, Sub.approved(dc || []), s.week) });
 const clone = x => JSON.parse(JSON.stringify(x));
+const addDays = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+const inNghi = (nghi, date) => nghi.some(n => n.tu && n.den && date >= n.tu && date <= n.den);
+
+/* Trừ ngày nghỉ lễ: bỏ các ô TKB của ngày đó, giảm kế hoạch lớp-môn và định mức GV tương ứng.
+   full = cả tuần là ngày nghỉ (không tính tuần đó). Không đổi TKB hiển thị. */
+function holidayAdj(s, nghi) {
+  const list = nghi || [];
+  if (!s.start || !list.length) return { snap: s, full: false };
+  const days = [...new Set(Object.keys(s.grid).map(k => +k.split('|')[1]))];
+  const hol = new Set(days.filter(d => inNghi(list, addDays(s.start, d - 2))));
+  if (!hol.size) return { snap: s, full: false };
+  const gv = s.gv.map(g => ({ ...g })), at = Object.fromEntries(gv.map((g, i) => [g.ma, i]));
+  const plan = s.plan.slice(), grid = {};
+  for (const [k, v] of Object.entries(s.grid)) {
+    const [lop, d] = k.split('|');
+    if (!hol.has(+d)) { grid[k] = v; continue; }
+    if (v[0] !== 'SH' && !v[0].startsWith('CHÀO')) {
+      plan.push({ lop, mon: v[0], tiet: -1 });
+      const g = v[1] && at[v[1]] !== undefined ? gv[at[v[1]]] : null;
+      if (g && g.dm !== '') g.dm -= 1;
+    }
+  }
+  return { snap: { ...s, grid, plan, gv }, full: days.every(d => hol.has(d)) };
+}
 
 /* Bản chụp một tuần lúc chốt: sửa phân công, giáo viên sau này không làm đổi số liệu cũ */
 function snapshot(state, week, res, at) {
@@ -19,7 +43,7 @@ function snapshot(state, week, res, at) {
     return { ma, ten: g.ten, loai: g.loai, kn: d.khac, cn: d.cn, dm: C.norm(g) };
   }));
   const plan = state.pccm.filter(r => r.mon !== 'SH' && res.lop.some(l => l.lop === r.lop)).map(r => ({ lop: r.lop, mon: r.mon, tiet: +r.tiet || 0 }));
-  /* buổi chiều thứ 5 đã nằm trong lưới xếp: mỗi tiết chiều là 1 tiết trong kế hoạch của lớp */
+  /* buổi chiều đã nằm trong lưới xếp: mỗi tiết chiều là 1 tiết trong kế hoạch của lớp */
   const grid = { ...res.grid };
   for (const [k, x] of Object.entries(res.grid)) {
     const [lop, , p] = k.split('|');
@@ -71,11 +95,14 @@ function weekClasses(s) {
 
 const weeksIn = (kho, from, to) => Object.keys(kho || {}).map(Number).sort((a, b) => a - b).filter(w => (from === '' || w >= +from) && (to === '' || w <= +to));
 
-/* Cộng dồn các tuần đã chốt trong khoảng [from, to] */
-function aggregate(kho, from = '', to = '', dc = []) {
-  const weeks = weeksIn(kho, from, to), teachers = new Map(), classes = new Map(), weekRows = [], classRows = [];
-  for (const w of weeks) {
-    const snap = adjusted(kho[w], dc), extra = Sub.counts(dc, w);
+/* Cộng dồn các tuần đã chốt trong khoảng [from, to], đã trừ ngày nghỉ lễ */
+function aggregate(kho, from = '', to = '', dc = [], nghi = []) {
+  const teachers = new Map(), classes = new Map(), weekRows = [], classRows = [], counted = [];
+  for (const w of weeksIn(kho, from, to)) {
+    const hz = holidayAdj(adjusted(kho[w], dc), nghi);
+    if (hz.full) continue;
+    counted.push(w);
+    const snap = hz.snap, extra = Sub.counts(dc, w);
     for (const t0 of weekTeachers(snap)) {
       const t = { ...t0, thay: 0, doi: 0, ...(extra[t0.ma] || {}) };
       weekRows.push({ week: w, ...t });
@@ -92,12 +119,12 @@ function aggregate(kho, from = '', to = '', dc = []) {
       const a = classes.get(k); a.kh += c.kh; a.th += c.th;
     }
   }
-  const lopOrder = [...new Set(weeks.flatMap(w => kho[w].lop.map(l => l.lop)))];
-  return { weeks, weekRows, classRows,
+  const lopOrder = [...new Set(counted.flatMap(w => kho[w].lop.map(l => l.lop)))];
+  return { weeks: counted, weekRows, classRows,
     teachers: C.sortTeachers([...teachers.values()]),
     classes: [...classes.values()].sort((a, b) => lopOrder.indexOf(a.lop) - lopOrder.indexOf(b.lop) || a.mon.localeCompare(b.mon, 'vi')) };
 }
 
-const api = { adjusted, snapshot, weekTeachers, weekClasses, weeksIn, aggregate };
+const api = { adjusted, holidayAdj, addDays, snapshot, weekTeachers, weekClasses, weeksIn, aggregate };
 if (typeof module !== 'undefined') module.exports = api; else root.Stats = api;
 })(this);
